@@ -1,10 +1,12 @@
-import { useMemo } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useData, brl } from '../legacy/app.jsx'
 import { FilterBar, periodLabel } from './FilterBar'
 import { useFilter } from './metrics'
 import { CountUp } from './fx'
 import { Globe3D } from './Globe3D'
-import { byCountryAds, byHour, byProduct, byWeekday, daysIn, demoAds, derive, filterAds, hourlyCumulative, totals, type AdDay } from './ads'
+import { byCountryAds, byProduct, byWeekday, daysIn, derive, filterAds, fromCloud, totals, virtualProducts, type AdDay } from './ads'
+import { loadCloud, useCloudSession, type CloudData } from './cloud'
+import { localIso, rangeOf } from './metrics'
 import { Bars, FlowFunnel, HourlyCumulative } from './charts'
 import { DomainsPage, TrafficPage } from './Pages'
 
@@ -16,42 +18,118 @@ const money = (n: number | null) => (n === null ? '—' : brl(n))
 
 export const SALES_TABS: [string, string][] = [['sales', 'Métricas e funil'], ['paises', 'Países'], ['trafego', 'Tráfego e BMs'], ['dominios', 'Domínios e páginas']]
 
+type Cloud = { data: CloudData | null; error: string | null; reload: () => void; session: ReturnType<typeof useCloudSession> }
+const CloudCtx = createContext<Cloud>(null as any)
+
 function useAds() {
   const { data } = useData()
   const { f } = useFilter()
-  const all = useMemo<AdDay[]>(() => demoAds(data.products), [data.products])
-  const list = useMemo(() => filterAds(all, data, f), [all, data, f])
-  return { list, demo: true, f, data }
+  const cloud = useContext(CloudCtx)
+  const all = useMemo<AdDay[]>(() => (cloud.data ? fromCloud(cloud.data.campaigns, data.products) : []), [cloud.data, data.products])
+  const virt = useMemo(() => virtualProducts(all, data.products), [all, data.products])
+  const view = useMemo(() => ({ ...data, products: [...data.products, ...virt] }), [data, virt])
+  const list = useMemo(() => filterAds(all, view, f), [all, view, f])
+  const r = rangeOf(f)
+  const inRange = (d: string) => d >= r.from && d <= r.to
+  const hourly = useMemo(() => {
+    const rows = (cloud.data?.hourly ?? []).filter((h) => inRange(h.date))
+    const days = [...new Set(rows.map((h) => h.date))].sort().slice(-31)
+    const now = new Date(), today = localIso(now), nowHour = now.getHours()
+    const out = Array.from({ length: 24 }, (_, h) => ({ h, investment: 0, revenue: 0, profit: 0 }))
+    for (const d of days) {
+      const byH = new Map(rows.filter((x) => x.date === d).map((x) => [x.hour, x]))
+      for (let h = 0; h < 24; h++) {
+        // hoje: as horas que ainda não chegaram repetem o último acumulado (a UTMify devolve zero)
+        const src = byH.get(d === today && h > nowHour ? nowHour : h)
+        if (src) { out[h].investment += src.investment; out[h].revenue += src.revenue; out[h].profit += src.profit }
+      }
+    }
+    return out
+  }, [cloud.data, f]) // eslint-disable-line
+  const hours = useMemo(() => {
+    const c = Array(24).fill(0)
+    for (const b of cloud.data?.breakdown ?? []) if (b.dimension === 'hour' && inRange(b.date)) c[Number(b.key)] += b.orders
+    return c.map((v, h) => ({ k: `${String(h).padStart(2, '0')}h`, v }))
+  }, [cloud.data, f]) // eslint-disable-line
+  return { list, f, data: view, hourly, hours }
 }
 
-function DemoBanner() {
+function ago(iso: string | null) {
+  if (!iso) return 'ainda não sincronizado'
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  return m < 1 ? 'agora há pouco' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.floor(m / 60)} h` : `há ${Math.floor(m / 1440)} dia(s)`
+}
+
+function LiveBar() {
+  const c = useContext(CloudCtx)
   return (
-    <div className="demo-banner">
-      <span className="led" /> <b>Dados de exemplo.</b> Os números reais entram sozinhos quando o MCP da UTMify estiver conectado.
+    <div className="live-bar">
+      <span className={`led ${c.data?.lastStatus === 'erro' ? 'off' : 'on'}`} />
+      <b>Dados reais da UTMify</b>
+      <span>Atualização automática a cada hora · última {ago(c.data?.lastSync ?? null)}{c.data?.lastStatus === 'erro' ? ' (com erro)' : ''}</span>
+      <button onClick={c.reload}>Recarregar</button>
+      {c.session.email !== 'prévia' && <button onClick={c.session.signOut}>Sair</button>}
     </div>
   )
 }
 
-export function SalesPage({ tab, go, openProduct }: { tab: string; go: (id: string) => void; openProduct: (id: string) => void }) {
+function Login() {
+  const { session } = useContext(CloudCtx)
+  const [email, setEmail] = useState('')
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   return (
-    <div className="sales">
-      <header className="pg-head">
-        <div><h1>Dashboard Sales</h1><p>Gestão dos anúncios, do primeiro clique até a venda.</p></div>
-      </header>
-      <div className="subtabs" role="tablist" aria-label="Seções do Dashboard Sales">
-        {SALES_TABS.map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id)}>{l}</button>)}
+    <form className="login panel" onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { await session.signIn(email.trim(), pw) } catch (x: any) { setErr(x.message) } finally { setBusy(false) } }}>
+      <h3 className="hud">Acesso aos dados de vendas</h3>
+      <p>Entre com o e-mail e a senha que você criou no Supabase. Só o seu e-mail autorizado consegue ver os números.</p>
+      <label className="field"><span>E-mail</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+      <label className="field"><span>Senha</span><input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+      {err && <p className="neg">{err}</p>}
+      <button className="btn" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+    </form>
+  )
+}
+
+export function SalesPage({ tab, go, openProduct }: { tab: string; go: (id: string) => void; openProduct: (id: string) => void }) {
+  const session = useCloudSession()
+  const [data, setData] = useState<CloudData | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [n, setN] = useState(0)
+  const needsData = tab === 'sales' || tab === 'paises'
+  useEffect(() => {
+    if (!session.signedIn || !needsData) return
+    let live = true
+    setError(null)
+    loadCloud().then((d) => live && setData(d)).catch((e) => live && setError(e.message || String(e)))
+    return () => { live = false }
+  }, [session.signedIn, n, needsData])
+  const ctx = { data, error, reload: () => setN((x) => x + 1), session }
+  return (
+    <CloudCtx.Provider value={ctx}>
+      <div className="sales">
+        <header className="pg-head">
+          <div><h1>Dashboard Sales</h1><p>Gestão dos anúncios, do primeiro clique até a venda.</p></div>
+        </header>
+        <div className="subtabs" role="tablist" aria-label="Seções do Dashboard Sales">
+          {SALES_TABS.map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id)}>{l}</button>)}
+        </div>
+        {needsData && !session.ready && <p className="empty">Verificando acesso…</p>}
+        {needsData && session.ready && !session.signedIn && <Login />}
+        {needsData && session.signedIn && error && <p className="warnline">Não consegui carregar os dados: {error}. <button className="link" onClick={ctx.reload}>Tentar de novo</button></p>}
+        {needsData && session.signedIn && !error && !data && <p className="empty">Carregando dados da UTMify…</p>}
+        {tab === 'sales' && session.signedIn && data && <Metrics openProduct={openProduct} />}
+        {tab === 'paises' && session.signedIn && data && <Countries />}
+        {tab === 'trafego' && <TrafficPage openProduct={openProduct} />}
+        {tab === 'dominios' && <DomainsPage />}
       </div>
-      {tab === 'sales' && <Metrics openProduct={openProduct} />}
-      {tab === 'paises' && <Countries />}
-      {tab === 'trafego' && <TrafficPage openProduct={openProduct} />}
-      {tab === 'dominios' && <DomainsPage />}
-    </div>
+    </CloudCtx.Provider>
   )
 }
 
 /* ---------------- Métricas e funil ---------------- */
 function Metrics({ openProduct }: { openProduct: (id: string) => void }) {
-  const { list, demo, f, data } = useAds()
+  const { list, f, data, hourly, hours } = useAds()
   const t = totals(list)
   const days = daysIn(f, list)
   const m = derive(t, days)
@@ -65,7 +143,7 @@ function Metrics({ openProduct }: { openProduct: (id: string) => void }) {
   ]
   return (
     <>
-      {demo && <DemoBanner />}
+      <LiveBar />
       <FilterBar />
       <div className="kpi-strip six">
         <div className="kpi"><span>Investido</span><b><CountUp value={t.spend} format={money} /></b><small>Orçamento atual {money(t.budget)}/dia</small></div>
@@ -95,12 +173,13 @@ function Metrics({ openProduct }: { openProduct: (id: string) => void }) {
 
       <section className="panel">
         <h3 className="hud">Faturamento x investimento x lucro por hora (acumulado)</h3>
-        <HourlyCumulative points={hourlyCumulative(list)} />
+        <HourlyCumulative points={hourly} />
+        <p className="hc-note">Este gráfico e o de vendas por hora somam todos os produtos do dashboard da UTMify.</p>
       </section>
 
       <div className="two">
         <section className="panel"><h3 className="hud">Vendas por dia da semana</h3><Bars items={byWeekday(list)} label="Vendas por dia da semana" /></section>
-        <section className="panel"><h3 className="hud">Vendas por hora do dia</h3><Bars items={byHour(list)} label="Vendas por hora do dia" /></section>
+        <section className="panel"><h3 className="hud">Vendas por hora do dia</h3><Bars items={hours} label="Vendas por hora do dia" /></section>
       </div>
 
       <section className="panel">
@@ -130,13 +209,13 @@ function Metrics({ openProduct }: { openProduct: (id: string) => void }) {
 
 /* ---------------- Países ---------------- */
 function Countries() {
-  const { list, demo, f, data } = useAds()
+  const { list, f, data } = useAds()
   const cs = byCountryAds(list, data)
   const days = daysIn(f, list)
   const max = Math.max(1, ...cs.map((c) => c.t.revenue))
   return (
     <>
-      {demo && <DemoBanner />}
+      <LiveBar />
       <FilterBar />
       <div className="paises">
         <div className="paises-globe panel">

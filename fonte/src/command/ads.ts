@@ -2,9 +2,10 @@
    Na Fase 2 a mesma estrutura chega automática (UTMify via MCP gravando no banco na nuvem). */
 import { addDays, localIso, rangeOf, selectProducts, type Filter } from './metrics'
 import { countryCode, countryNamePt } from './countries'
+import type { CampaignRow } from './cloud'
 
 export type AdDay = {
-  date: string; productId: string; budget: number; spend: number; impressions: number; reach: number
+  date: string; productId: string; country?: string | null; budget: number; spend: number; impressions: number; reach: number
   clicks: number; lpv: number; checkouts: number; orders: number; sales: number; bumps: number; revenue: number
 }
 export type AdTotals = Omit<AdDay, 'date' | 'productId'>
@@ -49,7 +50,8 @@ export function demoAds(products: any[]): AdDay[] {
 export function filterAds(all: AdDay[], data: any, f: Filter) {
   const { from, to } = rangeOf(f)
   const ids = new Set(selectProducts(data.products, f).map((p: any) => p.id))
-  return all.filter((x) => ids.has(x.productId) && x.date >= from && x.date <= to)
+  const virt = (id: string) => id.startsWith('code:') && f.scope !== 'selecao'
+  return all.filter((x) => (ids.has(x.productId) || virt(x.productId) || (f.scope === 'selecao' && f.ids.includes(x.productId))) && x.date >= from && x.date <= to)
 }
 
 export function totals(list: AdDay[]): AdTotals {
@@ -99,10 +101,10 @@ export function byCountryAds(list: AdDay[], data: any) {
   const m = new Map<string, { code: string; name: string; products: Set<string>; list: AdDay[] }>()
   for (const x of list) {
     const p = data.products.find((y: any) => y.id === x.productId)
-    const code = p && countryCode(p.country)
+    const code = x.country || (p && countryCode(p.country))
     if (!code) continue
     const cur = m.get(code) ?? { code, name: countryNamePt(code), products: new Set<string>(), list: [] as AdDay[] }
-    cur.products.add(p.name); cur.list.push(x); m.set(code, cur)
+    cur.products.add(p ? p.name : x.productId.replace('code:', '')); cur.list.push(x); m.set(code, cur)
   }
   return [...m.values()].map((c) => ({ code: c.code, name: c.name, products: [...c.products], t: totals(c.list) })).sort((a, b) => b.t.revenue - a.t.revenue)
 }
@@ -159,4 +161,54 @@ export function hourlyCumulative(list: AdDay[]) {
   }
   let ci = 0, cr = 0
   return inv.map((_, h) => { ci += inv[h]; cr += rev[h]; return { h, investment: ci, revenue: cr, profit: cr - ci } })
+}
+
+/* ---------- dados reais (UTMify no Supabase) ---------- */
+
+/** "p1", "P01", "1" → "P01" */
+export const normCode = (v: unknown) => {
+  const m = String(v ?? '').match(/(\d{1,3})/)
+  return m ? 'P' + m[1].padStart(2, '0') : null
+}
+/** 🇮🇹 → IT (🇪🇦, usado para Espanha, vira ES) */
+export const flagToIso = (flag: string | null) => {
+  if (!flag) return null
+  const cps = [...flag].map((c) => c.codePointAt(0)! - 0x1f1e6 + 65)
+  if (cps.length < 2 || cps.some((x) => x < 65 || x > 90)) return null
+  const iso = String.fromCharCode(cps[0], cps[1])
+  return iso === 'EA' ? 'ES' : iso
+}
+
+/** Junta as campanhas por dia e por produto do sistema (pelo código da campanha). */
+export function fromCloud(rows: CampaignRow[], products: any[]): AdDay[] {
+  const byCode = new Map<string, any>()
+  for (const p of products) { const c = normCode(p.campaignCode); if (c) byCode.set(c, p) }
+  const m = new Map<string, AdDay>()
+  for (const r of rows) {
+    const code = r.product_code || 'SEM'
+    const p = byCode.get(code)
+    const productId = p ? p.id : `code:${code}`
+    const key = `${r.date}|${productId}`
+    const cur = m.get(key) ?? { date: r.date, productId, country: flagToIso(r.country_flag), ...zero() }
+    if (r.status === 'ACTIVE' && r.daily_budget) cur.budget += r.daily_budget
+    cur.spend += r.spend; cur.impressions += r.impressions
+    cur.reach += r.frequency ? Math.round(r.impressions / r.frequency) : r.impressions
+    cur.clicks += r.clicks; cur.lpv += r.lpv; cur.checkouts += r.checkouts
+    cur.orders += r.orders_total; cur.sales += r.orders_approved
+    cur.bumps += Math.max(0, r.orders_individual - r.orders_approved); cur.revenue += r.revenue
+    if (!cur.country) cur.country = flagToIso(r.country_flag)
+    m.set(key, cur)
+  }
+  return [...m.values()]
+}
+
+/** Produtos "virtuais" para códigos de campanha ainda não ligados a um produto do sistema. */
+export function virtualProducts(list: AdDay[], products: any[]) {
+  const ids = new Set(products.map((p) => p.id))
+  const extra = new Map<string, any>()
+  for (const x of list) if (!ids.has(x.productId) && !extra.has(x.productId)) {
+    const code = x.productId.slice(5)
+    extra.set(x.productId, { id: x.productId, name: code === 'SEM' ? 'Campanhas sem código' : `${code} (ligue a um produto)`, virtual: true, tracking: { active: true } })
+  }
+  return [...extra.values()]
 }

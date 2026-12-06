@@ -5111,6 +5111,11 @@ function Lx_Product({ id, onBack }) {
           value: d.language,
           onChange: setK("language"),
         }),
+        Lx_h(I, {
+          label: "C\xF3digo da campanha (ex.: P01)",
+          value: d.campaignCode || "",
+          onChange: setK("campaignCode"),
+        }),
         Lx_h(
           Dt,
           { label: "Moeda dos produtos" },
