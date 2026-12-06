@@ -195,6 +195,19 @@ export function ProductsPage({ openProduct, newProductOpen }: { openProduct: (id
   const [q, setQ] = useState('')
   const [openVals, setOpenVals] = useState<string | null>(null)
   const products: any[] = data.products
+  const cloud = useCloud()
+  // Totais reais (todo o período) de cada produto ligado a campanhas pelo código
+  const real = useMemo(() => {
+    const m = new Map<string, { invested: number; sales: number }>()
+    if (!cloud.data) return m
+    for (const x of fromCloud(cloud.data.campaigns, products)) {
+      if (x.productId.startsWith('code:')) continue
+      const t = m.get(x.productId) ?? { invested: 0, sales: 0 }
+      t.invested += x.spend; t.sales += x.revenue
+      m.set(x.productId, t)
+    }
+    return m
+  }, [cloud.data, products])
   const counts = { ativos: products.filter(isOn).length, todos: products.length, inativos: products.filter((p) => !isOn(p)).length }
   const list = products
     .filter((p) => tab === 'todos' || (tab === 'ativos') === isOn(p))
@@ -204,6 +217,9 @@ export function ProductsPage({ openProduct, newProductOpen }: { openProduct: (id
       <Head title="Produtos" sub="Clique em Abrir produto para ver e editar o cadastro completo.">
         <button className="btn" onClick={newProductOpen}>+ Novo produto</button>
       </Head>
+      {cloud.data
+        ? <div className="live-bar"><span className="led on" /><b>{real.size} produto(s) com números automáticos da UTMify</b><span>Ligação pelo código no nome (ex.: [P-08]) ou pelo campo Código da campanha. Os demais mostram os valores lançados à mão.</span></div>
+        : cloud.session.ready && <div className="demo-banner"><span className="led" /> <b>Valores lançados à mão.</b> Entre uma vez no Dashboard Sales para os cards usarem as vendas reais.</div>}
       <div className="toolbar">
         <div className="seg">
           {(['ativos', 'todos', 'inativos'] as const).map((k) => (
@@ -219,7 +235,7 @@ export function ProductsPage({ openProduct, newProductOpen }: { openProduct: (id
       <div className="dcards lxg-cards">
         {list.map((p) => {
           const links = data.links.filter((l: any) => l.productId === p.id)
-          return <Lx_Card key={p.id} p={p} links={links} t={sumLinks(links)} open={openVals === p.id} toggle={() => setOpenVals(openVals === p.id ? null : p.id)} onOpen={() => openProduct(p.id)} />
+          return <Lx_Card key={p.id} p={p} links={links} t={real.get(p.id) ?? sumLinks(links)} open={openVals === p.id} toggle={() => setOpenVals(openVals === p.id ? null : p.id)} onOpen={() => openProduct(p.id)} />
         })}
       </div>
     </>
