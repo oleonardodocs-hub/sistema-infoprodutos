@@ -176,3 +176,7 @@ html { background: #01050f; }
 /* listas suspensas: opções legíveis no tema escuro */
 select option, select optgroup { background: #041530 !important; color: #e6f4ff !important; }
 select option:checked { background: #0a6fe0 !important; color: #fff !important; }
+/* selo Ativo/Inativo nos cards: texto centralizado e sem vazar */
+.lxg-pill { display: inline-flex !important; align-items: center; justify-content: center; gap: 6px; padding: 4px 12px !important; line-height: 1.2; letter-spacing: 0.02em; flex: none; width: auto !important; min-width: 0 !important; height: auto !important; box-sizing: border-box; text-align: center; }
+.lxg-pill::before { content: none !important; }
+.lxg-pill.on::before { content: '' !important; display: inline-block; width: 6px; height: 6px; margin: 0 !important; border-radius: 50%; background: #39ffb0; box-shadow: 0 0 6px #39ffb0; }

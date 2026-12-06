@@ -182,21 +182,26 @@ export const flagToIso = (flag: string | null) => {
 /** Junta as campanhas por dia e por produto do sistema (pelo código da campanha). */
 export function fromCloud(rows: CampaignRow[], products: any[]): AdDay[] {
   const byCode = new Map<string, any>()
-  for (const p of products) { const c = normCode(p.campaignCode); if (c) byCode.set(c, p) }
+  for (const p of products) {
+    // usa o campo "Código da campanha"; se estiver vazio, tenta achar [P-08] / P08 no nome do produto
+    const fromName = String(p.name ?? '').match(/(?:^|[^A-Za-z])P-?\s?(\d{1,3})(?:\D|$)/)
+    const c = normCode(p.campaignCode) ?? (fromName ? normCode(fromName[1]) : null)
+    if (c && !byCode.has(c)) byCode.set(c, p)
+  }
   const m = new Map<string, AdDay>()
   for (const r of rows) {
     const code = r.product_code || 'SEM'
     const p = byCode.get(code)
     const productId = p ? p.id : `code:${code}`
-    const key = `${r.date}|${productId}`
-    const cur = m.get(key) ?? { date: r.date, productId, country: flagToIso(r.country_flag), ...zero() }
+    const country = flagToIso(r.country_flag)
+    const key = `${r.date}|${productId}|${country ?? ''}`
+    const cur = m.get(key) ?? { date: r.date, productId, country, ...zero() }
     if (r.status === 'ACTIVE' && r.daily_budget) cur.budget += r.daily_budget
     cur.spend += r.spend; cur.impressions += r.impressions
     cur.reach += r.frequency ? Math.round(r.impressions / r.frequency) : r.impressions
     cur.clicks += r.clicks; cur.lpv += r.lpv; cur.checkouts += r.checkouts
     cur.orders += r.orders_total; cur.sales += r.orders_approved
     cur.bumps += Math.max(0, r.orders_individual - r.orders_approved); cur.revenue += r.revenue
-    if (!cur.country) cur.country = flagToIso(r.country_flag)
     m.set(key, cur)
   }
   return [...m.values()]
@@ -211,4 +216,26 @@ export function virtualProducts(list: AdDay[], products: any[]) {
     extra.set(x.productId, { id: x.productId, name: code === 'SEM' ? 'Campanhas sem código' : `${code} (ligue a um produto)`, virtual: true, tracking: { active: true } })
   }
   return [...extra.values()]
+}
+
+/** Linhas do Centro de Comando a partir dos dados reais: uma por produto e país, com investido e faturamento do período. */
+export function commandRowsFromCloud(list: AdDay[], products: any[]) {
+  const m = new Map<string, { p: any; links: any[]; t: { invested: number; sales: number }; code: string | null }>()
+  for (const x of list) {
+    const p = products.find((y) => y.id === x.productId)
+    if (!p) continue
+    const key = `${x.productId}|${x.country ?? ''}`
+    const cur = m.get(key) ?? { p, links: [], t: { invested: 0, sales: 0 }, code: x.country ?? null }
+    cur.t.invested += x.spend; cur.t.sales += x.revenue
+    m.set(key, cur)
+  }
+  return [...m.values()]
+}
+
+/** Investido e faturamento acumulados dia a dia no período (para a linha do tempo). */
+export function cumulativeFromCloud(list: AdDay[]) {
+  const byDay = new Map<string, { s: number; r: number }>()
+  for (const x of list) { const c = byDay.get(x.date) ?? { s: 0, r: 0 }; c.s += x.spend; c.r += x.revenue; byDay.set(x.date, c) }
+  let s = 0, r = 0
+  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, v]) => { s += v.s; r += v.r; return { d, invested: s, sales: r } })
 }

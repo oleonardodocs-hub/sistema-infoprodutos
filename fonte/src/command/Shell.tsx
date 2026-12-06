@@ -4,6 +4,7 @@ import { FilterCtx, type Filter } from './metrics'
 import { Boot, NeuralBackground, bootDue, sound } from './fx'
 import { BackupsPage, CommandPage, CountryList, NewProductModal, ProductModal, ProductsPage, SoonPage } from './Pages'
 import { SalesPage } from './Sales'
+import { CloudProvider } from './cloudctx'
 
 const NAV: { id: string; label: string; icon: string; group: string; soon?: boolean }[] = [
   { id: 'comando', label: 'Centro de Comando', icon: '◈', group: 'Operação' },
@@ -91,5 +92,5 @@ function Inner() {
 }
 
 export function Shell() {
-  return <DataProvider><Inner /></DataProvider>
+  return <DataProvider><CloudProvider><Inner /></CloudProvider></DataProvider>
 }
