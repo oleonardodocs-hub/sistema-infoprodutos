@@ -11,6 +11,8 @@ import { FilterBar, periodLabel } from './FilterBar'
 import { CountUp, sound } from './fx'
 import { COUNTRY_OPTIONS } from './countries'
 import { buildRows, byCountry, isOn, result, roas, roi, series, sum, useFilter } from './metrics'
+import { commandRowsFromCloud, cumulativeFromCloud, filterAds, fromCloud, virtualProducts } from './ads'
+import { ago, useCloud } from './cloudctx'
 
 const n2 = (v: number | null) => (v === null ? '—' : v.toFixed(2).replace('.', ','))
 
@@ -37,7 +39,16 @@ function Head({ title, sub, children }: { title: string; sub?: string; children?
 export function CommandPage({ go }: { go: (id: string) => void }) {
   const { data, lastBackupAt } = useData()
   const { f } = useFilter()
-  const rows = useRows()
+  const legacyRows = useRows()
+  const cloud = useCloud()
+  const real = useMemo(() => {
+    if (!cloud.data) return null
+    const all = fromCloud(cloud.data.campaigns, data.products)
+    const products = [...data.products, ...virtualProducts(all, data.products)]
+    const list = filterAds(all, { ...data, products }, f)
+    return { rows: commandRowsFromCloud(list, products), series: cumulativeFromCloud(list) }
+  }, [cloud.data, data, f])
+  const rows = real ? real.rows : legacyRows
   const [agent, setAgent] = useState(false)
   const tot = sum(rows.map((r) => r.t))
   const countries = byCountry(rows)
@@ -61,7 +72,9 @@ export function CommandPage({ go }: { go: (id: string) => void }) {
     { id: 'produtos', icon: '▣', name: 'Produtos', line: stages.map((s: any) => `${s.n} ${s.l.toLowerCase()}`).join(' · '), metric: `${active.length} ${active.length === 1 ? 'ativo' : 'ativos'}`, warn: false },
     { id: 'trafego', icon: '◉', name: 'Tráfego', line: 'Contas em uso nos ativos', metric: `${accounts.filter((a: any) => inUse.has(a.id)).length}/${accounts.length}`, warn: false },
     { id: 'sales', icon: '↗', name: 'Resultados', line: negative.length ? `${negative.length} no negativo` : 'Todos no positivo', metric: pct(roi(tot)), warn: negative.length > 0 },
-    { id: 'produtos', icon: '⟳', name: 'Atualização', line: late.length ? `${late.length} sem atualizar 3+ dias` : 'Valores em dia', metric: late.length ? 'Atenção' : 'OK', warn: late.length > 0 },
+    real
+      ? { id: 'sales', icon: '⟳', name: 'Atualização', line: `UTMify automática · ${ago(cloud.data?.lastSync ?? null)}`, metric: cloud.data?.lastStatus === 'erro' ? 'Erro' : 'OK', warn: cloud.data?.lastStatus === 'erro' }
+      : { id: 'produtos', icon: '⟳', name: 'Atualização', line: late.length ? `${late.length} sem atualizar 3+ dias` : 'Valores em dia', metric: late.length ? 'Atenção' : 'OK', warn: late.length > 0 },
     { id: 'paises', icon: '◎', name: 'Global', line: countries.length ? countries.map((c) => c.name).join(', ') : 'Nenhum país', metric: `${countries.length}`, warn: false },
     { id: 'backups', icon: '⛁', name: 'Backup', line: lastBackupAt ? `Último em ${fmtDate(String(lastBackupAt))}` : 'Nenhum backup ainda', metric: backupDays === null ? 'Pendente' : `${backupDays}d`, warn: backupDays === null || backupDays > 7 },
   ]
@@ -69,6 +82,9 @@ export function CommandPage({ go }: { go: (id: string) => void }) {
 
   return (
     <div className="cmd">
+      {real
+        ? <div className="live-bar"><span className="led on" /><b>Vendas reais da UTMify</b><span>atualização automática · última {ago(cloud.data?.lastSync ?? null)}</span></div>
+        : cloud.session.ready && <div className="demo-banner"><span className="led" /> <b>Mostrando os valores lançados à mão.</b> Para ver as vendas reais aqui, entre uma vez no <button className="link" onClick={() => go('sales')}>Dashboard Sales</button>.</div>}
       <FilterBar />
       <div className="cmd-grid">
         <aside className="cmd-side">
@@ -115,7 +131,7 @@ export function CommandPage({ go }: { go: (id: string) => void }) {
 
       <section className="panel">
         <h3 className="hud">Evolução no período · {period}</h3>
-        <Timeline points={series(rows, f)} />
+        <Timeline points={real ? real.series : series(legacyRows, f)} />
       </section>
 
       {agent && <AgentConsole rows={rows} period={period} lastBackupAt={lastBackupAt} onClose={() => setAgent(false)} />}

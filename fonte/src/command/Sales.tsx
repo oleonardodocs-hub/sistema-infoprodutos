@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { useData, brl } from '../legacy/app.jsx'
 import { FilterBar, periodLabel } from './FilterBar'
 import { useFilter } from './metrics'
 import { CountUp } from './fx'
 import { Globe3D } from './Globe3D'
 import { byCountryAds, byProduct, byWeekday, daysIn, derive, filterAds, fromCloud, totals, virtualProducts, type AdDay } from './ads'
-import { loadCloud, useCloudSession, type CloudData } from './cloud'
+import { CloudCtx, ago, useCloud } from './cloudctx'
 import { localIso, rangeOf } from './metrics'
 import { Bars, FlowFunnel, HourlyCumulative } from './charts'
 import { DomainsPage, TrafficPage } from './Pages'
@@ -18,8 +18,6 @@ const money = (n: number | null) => (n === null ? '—' : brl(n))
 
 export const SALES_TABS: [string, string][] = [['sales', 'Métricas e funil'], ['paises', 'Países'], ['trafego', 'Tráfego e BMs'], ['dominios', 'Domínios e páginas']]
 
-type Cloud = { data: CloudData | null; error: string | null; reload: () => void; session: ReturnType<typeof useCloudSession> }
-const CloudCtx = createContext<Cloud>(null as any)
 
 function useAds() {
   const { data } = useData()
@@ -54,13 +52,8 @@ function useAds() {
   return { list, f, data: view, hourly, hours }
 }
 
-function ago(iso: string | null) {
-  if (!iso) return 'ainda não sincronizado'
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
-  return m < 1 ? 'agora há pouco' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.floor(m / 60)} h` : `há ${Math.floor(m / 1440)} dia(s)`
-}
 
-function LiveBar() {
+export function LiveBar() {
   const c = useContext(CloudCtx)
   return (
     <div className="live-bar">
@@ -92,21 +85,11 @@ function Login() {
 }
 
 export function SalesPage({ tab, go, openProduct }: { tab: string; go: (id: string) => void; openProduct: (id: string) => void }) {
-  const session = useCloudSession()
-  const [data, setData] = useState<CloudData | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [n, setN] = useState(0)
+  const ctx = useCloud()
+  const { session, data, error } = ctx
   const needsData = tab === 'sales' || tab === 'paises'
-  useEffect(() => {
-    if (!session.signedIn || !needsData) return
-    let live = true
-    setError(null)
-    loadCloud().then((d) => live && setData(d)).catch((e) => live && setError(e.message || String(e)))
-    return () => { live = false }
-  }, [session.signedIn, n, needsData])
-  const ctx = { data, error, reload: () => setN((x) => x + 1), session }
   return (
-    <CloudCtx.Provider value={ctx}>
+    <>
       <div className="sales">
         <header className="pg-head">
           <div><h1>Dashboard Sales</h1><p>Gestão dos anúncios, do primeiro clique até a venda.</p></div>
@@ -123,7 +106,7 @@ export function SalesPage({ tab, go, openProduct }: { tab: string; go: (id: stri
         {tab === 'trafego' && <TrafficPage openProduct={openProduct} />}
         {tab === 'dominios' && <DomainsPage />}
       </div>
-    </CloudCtx.Provider>
+    </>
   )
 }
 

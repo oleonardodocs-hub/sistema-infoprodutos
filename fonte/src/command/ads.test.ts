@@ -17,3 +17,22 @@ describe('dados reais da UTMify', () => {
     expect(v.map((x) => x.id)).toEqual(['code:P07'])
   })
 })
+
+import { commandRowsFromCloud, cumulativeFromCloud } from './ads'
+describe('Centro de Comando com dados reais', () => {
+  it('soma investido e faturamento por produto e país, e acumula por dia', () => {
+    const products = [{ id: 'abc', campaignCode: 'P01', name: 'Radiestesia' }]
+    const list = fromCloud([row({ campaign_id: 'a' }), row({ campaign_id: 'b', date: '2026-12-05', spend: 20, revenue: 0 }), row({ campaign_id: 'c', country_flag: '🇪🇦' })], products)
+    const rows = commandRowsFromCloud(list, products)
+    const it = rows.find((r) => r.code === 'IT')!, es = rows.find((r) => r.code === 'ES')!
+    expect(it.t).toEqual({ invested: 30, sales: 50 }); expect(es.t).toEqual({ invested: 10, sales: 50 })
+    const cum = cumulativeFromCloud(list)
+    expect(cum).toEqual([{ d: '2026-12-04', invested: 20, sales: 100 }, { d: '2026-12-05', invested: 40, sales: 100 }])
+  })
+})
+describe('código pelo nome do produto', () => {
+  it('liga [P-08] do nome quando o campo está vazio', () => {
+    const list = fromCloud([row({ product_code: 'P08' })], [{ id: 'x', name: "🇮🇹 [P-08] Cute Fragile nell'Anziano" }])
+    expect(list[0].productId).toBe('x')
+  })
+})
