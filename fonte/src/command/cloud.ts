@@ -20,7 +20,8 @@ export type CloudData = { campaigns: CampaignRow[]; hourly: HourlyRow[]; breakdo
 
 /** Prévia: dados reais copiados do banco, sem login (usado só para mostrar a prévia). */
 declare global { interface Window { __CC_SNAPSHOT__?: CloudData } }
-const snapshot = () => (typeof window !== 'undefined' ? window.__CC_SNAPSHOT__ : undefined)
+// Só existe na prévia (build com VITE_PREVIEW=1). No sistema publicado esse atalho não existe: sempre exige login.
+const snapshot = () => (import.meta.env.VITE_PREVIEW === '1' && typeof window !== 'undefined' ? window.__CC_SNAPSHOT__ : undefined)
 
 let client: ReturnType<typeof createClient> | null = null
 function sb() {

@@ -6,7 +6,7 @@ import { CountUp } from './fx'
 import { Globe3D } from './Globe3D'
 import { byCountryAds, byProduct, byWeekday, daysIn, derive, filterAds, fromCloud, totals, virtualProducts, type AdDay } from './ads'
 import { loadCloud, useCloudSession, type CloudData } from './cloud'
-import { rangeOf } from './metrics'
+import { localIso, rangeOf } from './metrics'
 import { Bars, FlowFunnel, HourlyCumulative } from './charts'
 import { DomainsPage, TrafficPage } from './Pages'
 
@@ -34,11 +34,17 @@ function useAds() {
   const hourly = useMemo(() => {
     const rows = (cloud.data?.hourly ?? []).filter((h) => inRange(h.date))
     const days = [...new Set(rows.map((h) => h.date))].sort().slice(-31)
-    const keep = new Set(days)
-    return Array.from({ length: 24 }, (_, h) => {
-      const hs = rows.filter((x) => x.hour === h && keep.has(x.date))
-      return { h, investment: hs.reduce((a, x) => a + x.investment, 0), revenue: hs.reduce((a, x) => a + x.revenue, 0), profit: hs.reduce((a, x) => a + x.profit, 0) }
-    })
+    const now = new Date(), today = localIso(now), nowHour = now.getHours()
+    const out = Array.from({ length: 24 }, (_, h) => ({ h, investment: 0, revenue: 0, profit: 0 }))
+    for (const d of days) {
+      const byH = new Map(rows.filter((x) => x.date === d).map((x) => [x.hour, x]))
+      for (let h = 0; h < 24; h++) {
+        // hoje: as horas que ainda não chegaram repetem o último acumulado (a UTMify devolve zero)
+        const src = byH.get(d === today && h > nowHour ? nowHour : h)
+        if (src) { out[h].investment += src.investment; out[h].revenue += src.revenue; out[h].profit += src.profit }
+      }
+    }
+    return out
   }, [cloud.data, f]) // eslint-disable-line
   const hours = useMemo(() => {
     const c = Array(24).fill(0)
