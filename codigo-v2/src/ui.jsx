@@ -80,7 +80,7 @@ export function formatCell(c, r, lookups) {
 }
 
 // Tela genérica de cadastro (lista + formulário)
-export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel, item }) {
+export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel, item, onSaved }) {
   const [rows, reload, err] = useRows(table, businessId);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
@@ -94,8 +94,9 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
       let row = { ...edit };
       fields.forEach((f) => { if (f.type === 'money' && row[f.key] !== '' && row[f.key] != null) row[f.key] = Number(row[f.key]); });
       if (beforeSave) row = beforeSave(row);
-      await save(table, { business_id: businessId, ...row });
+      const saved = await save(table, { business_id: businessId, ...row });
       setEdit(null);
+      if (onSaved) onSaved(saved);
       refresh();
     } catch (e2) { setMsg(e2.message); }
   };

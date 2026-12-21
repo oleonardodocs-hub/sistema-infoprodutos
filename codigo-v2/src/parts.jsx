@@ -133,10 +133,12 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
       {msg && <p className="note">{msg}</p>}
       <Crud key={ver} item="lançamento" table="transactions" title={title} businessId={businessId} fields={fields} columns={columns} lookups={lookups}
         onChanged={() => setVer((v) => v + 1)}
+        onSaved={(r) => { if (r && f.month && !r.due_date.startsWith(f.month)) { setF((x) => ({ ...x, month: r.due_date.slice(0, 7) })); setMsg(`Lançamento salvo com vencimento em ${dateBR(r.due_date)}. O filtro foi trocado para ${monthLabel(r.due_date.slice(0, 7)).toLowerCase()}.`); } }}
         defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '', business_id: businessId || f.biz || '' }} filterRows={filterRows}
         rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { const x = await ask({ type: r.type, title: r.description, amount: r.amount, due: r.due_date, notes: r.notes }); if (!x) return; await save('transactions', { id: r.id, status: 'pago', paid_at: x.paid_at, notes: x.notes || null }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}
         toolbar={<>
           <input type="month" value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} aria-label="Mês" />
+          <button className={'btn ghost' + (!f.month ? ' on-ghost' : '')} onClick={() => setF({ ...f, month: f.month ? '' : today().slice(0, 7) })} title="Alterna entre o mês e todos os meses">{f.month ? 'Todos os meses' : 'Só este mês'}</button>
           {!businessId && <select value={f.biz} onChange={(e) => setF({ ...f, biz: e.target.value })} aria-label="Negócio"><option value="">Todos os negócios</option>{businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
           {!preset.type && <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} aria-label="Tipo"><option value="">Receitas e despesas</option><option value="receita">Receitas</option><option value="despesa">Despesas</option></select>}
           {!preset.status && <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Todos</option><option value="previsto">Em aberto</option><option value="pago">Pagos</option></select>}
