@@ -86,3 +86,6 @@ export const countryLabel = (k) => COUNTRIES[k]?.[0] || k;
 export const monthLabel = (m) => { const [y, mo] = m.split('-').map(Number); const s = new Date(Date.UTC(y, mo - 1, 1)).toLocaleString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return s[0].toUpperCase() + s.slice(1); };
 export const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
 export const monthEnd = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+
+// Código ISO de 2 letras (usado na busca de código postal fora do Brasil)
+export const ISO2 = { Brazil: 'BR', 'United States': 'US', Portugal: 'PT', Spain: 'ES', Italy: 'IT', France: 'FR', Germany: 'DE', 'United Kingdom': 'GB', Mexico: 'MX', Colombia: 'CO', Argentina: 'AR', Chile: 'CL', Peru: 'PE', Ecuador: 'EC', Uruguay: 'UY', Paraguay: 'PY', Bolivia: 'BO', Venezuela: 'VE', Canada: 'CA', Switzerland: 'CH', Belgium: 'BE', Netherlands: 'NL', Austria: 'AT', Ireland: 'IE', Japan: 'JP', Australia: 'AU', Angola: 'AO', Mozambique: 'MZ', 'Dominican Republic': 'DO', 'Costa Rica': 'CR', Guatemala: 'GT', Panama: 'PA', Poland: 'PL', Romania: 'RO', 'United Arab Emirates': 'AE' };

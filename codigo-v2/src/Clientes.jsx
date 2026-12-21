@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Crud, useRows, Modal, Confirm } from './ui.jsx';
 import { save, remove, list } from './db.js';
 import { Progress, Tasks, Ledger, usePayDialog, timing } from './parts.jsx';
-import { brl, dateBR, today, COUNTRY_OPTS, countryLabel } from './config.js';
+import { brl, dateBR, today, COUNTRY_OPTS, countryLabel, ISO2 } from './config.js';
 import * as cofre from './vault.js';
 import { syncRecurring } from './sync.js';
 
@@ -53,7 +53,7 @@ export function Contratos({ business, lookups, reload, clientId }) {
 }
 
 /* ---------------- Formulário completo do cliente ---------------- */
-const ADDR = [['cep', 'CEP'], ['rua', 'Rua / avenida', 'full'], ['numero', 'Número'], ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'Estado']];
+const ADDR = [['cep', 'CEP'], ['rua', 'Rua / avenida', 'full'], ['numero', 'Número'], ['complemento', 'Complemento / apto (suite)'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'Estado']];
 
 export function ClientForm({ business, initial, onClose, onSaved }) {
   const isNew = !initial?.id;
@@ -65,7 +65,9 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
   const set = (f, v) => setC((s) => ({ ...s, [f]: v }));
   const setA = (f, v) => setC((s) => ({ ...s, address: { ...(s.address || {}), [f]: v } }));
   const [cepMsg, setCepMsg] = useState('');
+  const isBR = (c.country || 'Brazil') === 'Brazil';
   const onCep = async (v) => {
+    if (!isBR) { setA('cep', v); setCepMsg(''); return; }
     const d = v.replace(/\D/g, '').slice(0, 8);
     setA('cep', d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d);
     if (d.length !== 8) { setCepMsg(''); return; }
@@ -74,9 +76,25 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
       const r = await fetch(`https://viacep.com.br/ws/${d}/json/`);
       const j = await r.json();
       if (j.erro) { setCepMsg('CEP não encontrado. Preencha manualmente.'); return; }
-      setC((s) => ({ ...s, country: 'Brazil', address: { ...(s.address || {}), cep: `${d.slice(0, 5)}-${d.slice(5)}`, rua: j.logradouro || s.address?.rua || '', bairro: j.bairro || s.address?.bairro || '', cidade: j.localidade || '', uf: j.uf || '' } }));
+      setC((s) => ({ ...s, address: { ...(s.address || {}), cep: `${d.slice(0, 5)}-${d.slice(5)}`, rua: j.logradouro || s.address?.rua || '', bairro: j.bairro || s.address?.bairro || '', cidade: j.localidade || '', uf: j.uf || '' } }));
       setCepMsg('Endereço preenchido. Falta só o número.');
     } catch { setCepMsg('Não foi possível buscar o CEP agora. Preencha manualmente.'); }
+  };
+  // Fora do Brasil: busca cidade e estado pelo código postal (Zippopotam, serviço público)
+  const lookupZip = async () => {
+    const zip = (c.address?.cep || '').trim();
+    const iso = ISO2[c.country];
+    if (isBR || !zip) return;
+    if (!iso) { setCepMsg('Busca automática não disponível para este país. Preencha manualmente.'); return; }
+    setCepMsg('Buscando cidade e estado…');
+    try {
+      const r = await fetch(`https://api.zippopotam.us/${iso.toLowerCase()}/${encodeURIComponent(iso === 'US' ? zip.slice(0, 5) : zip)}`);
+      if (!r.ok) { setCepMsg('Código postal não encontrado. Preencha manualmente.'); return; }
+      const j = await r.json();
+      const pl = j.places?.[0] || {};
+      setC((s) => ({ ...s, address: { ...(s.address || {}), cidade: pl['place name'] || s.address?.cidade || '', uf: pl['state abbreviation'] || pl.state || s.address?.uf || '' } }));
+      setCepMsg('Cidade e estado preenchidos. Complete rua e número.');
+    } catch { setCepMsg('Não foi possível buscar agora. Preencha manualmente.'); }
   };
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
@@ -101,13 +119,19 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
         {inp('Telefone / WhatsApp', 'phone')}
         {inp('E-mail', 'email', { type: 'email' })}
         {inp('CPF / CNPJ', 'document')}
-        <label className="field"><span>País *</span><select value={c.country} onChange={(e) => set('country', e.target.value)}>{COUNTRY_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="field"><span>País *</span><select value={c.country} onChange={(e) => { set('country', e.target.value); setCepMsg(''); }}>{COUNTRY_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         {inp('Cliente desde', 'started_at', { type: 'date' })}
         <label className="field"><span>Status</span><select value={c.status} onChange={(e) => set('status', e.target.value)}><option value="ativo">Ativo</option><option value="inativo">Inativo</option></select></label>
 
         <h4 className="form-sec full">Endereço</h4>
-        <label className="field"><span>CEP</span><input inputMode="numeric" placeholder="00000-000" value={c.address?.cep ?? ''} onChange={(e) => onCep(e.target.value)} /></label>
-        <p className={'muted small cep-msg' + (cepMsg.startsWith('Endereço') ? ' pos' : '')}>{cepMsg || 'Digite o CEP para preencher o endereço automaticamente.'}</p>
+        <label className="field"><span>{isBR ? 'CEP' : 'ZIP / código postal'}</span>
+          <div className="zip-row">
+            <input inputMode={isBR ? 'numeric' : 'text'} placeholder={isBR ? '00000-000' : c.country === 'United States' ? 'Ex.: 33131' : 'Código postal'} value={c.address?.cep ?? ''}
+              onChange={(e) => onCep(e.target.value)} onBlur={lookupZip} onKeyDown={(e) => { if (e.key === 'Enter' && !isBR) { e.preventDefault(); lookupZip(); } }} />
+            {!isBR && <button type="button" className="btn ghost" onClick={lookupZip}>Buscar</button>}
+          </div>
+        </label>
+        <p className={'muted small cep-msg' + (/preenchid/.test(cepMsg) ? ' pos' : '')}>{cepMsg || (isBR ? 'Digite o CEP para preencher o endereço automaticamente.' : `Digite o código postal de ${countryLabel(c.country)} para buscar cidade e estado.`)}</p>
         {ADDR.filter(([f]) => f !== 'cep').map(([f, l, full]) => <label key={f} className={'field' + (full ? ' full' : '')}><span>{l}</span><input value={c.address?.[f] ?? ''} onChange={(e) => setA(f, e.target.value)} /></label>)}
 
         {isNew && (
