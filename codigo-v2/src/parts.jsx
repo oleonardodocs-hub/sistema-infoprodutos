@@ -53,6 +53,7 @@ export const Legend = () => <div className="legend"><span><i className="sw rev" 
 
 /* ---------------- Lançamentos (financeiro) ---------------- */
 export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lançamentos', clientId, hideKpis, auto }) {
+  const [dlg, ask] = usePayDialog();
   const [f, setF] = useState({ type: preset.type || '', status: preset.status || '', month: preset.month ?? today().slice(0, 7), biz: '' });
   const [clients, setClients] = useState([]);
   const [contracts, setContracts] = useState([]);
@@ -83,13 +84,14 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
     { key: 'status', label: 'Status', type: 'select', required: true, options: [['previsto', 'Previsto'], ['pago', 'Pago / recebido']], onSet: (v, s) => ({ paid_at: v === 'pago' ? s.paid_at || today() : null }) },
     { key: 'paid_at', label: 'Data do pagamento', type: 'date', show: (r) => r.status === 'pago' },
     { key: 'recurrence', label: 'Repete todo mês?', type: 'select', required: true, options: [['unica', 'Não'], ['mensal', 'Sim (fixo)']] },
+    { key: 'notes', label: 'Observação', type: 'textarea', full: true },
     { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients', show: (r) => lookups.clients.length && (!r.business_id || clients.some((c) => c.business_id === r.business_id)) },
   ].filter(Boolean);
   const columns = [
     { key: 'due_date', label: 'Vencimento', type: 'date' },
-    { key: 'description', label: 'Descrição', render: (r) => <><b>{r.description}</b>{r.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><span className="muted small">{[r.category, r.type === 'despesa' && r.nature === 'investimento' && 'Investimento'].filter(Boolean).join(' · ')}</span></> },
+    { key: 'description', label: 'Descrição', render: (r) => <><b>{r.description}</b>{r.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><span className="muted small">{[r.category, r.type === 'despesa' && r.nature === 'investimento' && 'Investimento'].filter(Boolean).join(' · ')}</span>{r.notes && <small className="obs">{r.notes}</small>}</> },
     !businessId && { key: 'business_id', label: 'Negócio', render: (r) => <span className="biz-chip"><i className="dot" style={{ background: bName(r.business_id)?.color }} />{bName(r.business_id)?.name}</span> },
-    { key: 'status', label: 'Status', render: (r) => r.status === 'pago' ? <span className="pill ok">{r.type === 'receita' ? 'Recebido' : 'Pago'} {dateBR(r.paid_at)}</span> : <span className={'pill ' + (r.due_date < today() ? 'neg' : 'warn')}>{r.due_date < today() ? 'Vencido' : r.type === 'receita' ? 'A receber' : 'A pagar'}</span> },
+    { key: 'status', label: 'Status', render: (r) => r.status === 'pago' ? <span className="pill ok" title={timing(r.paid_at, r.due_date)}>{r.type === 'receita' ? 'Recebido' : 'Pago'} {dateBR(r.paid_at)}</span> : <span className={'pill ' + (r.due_date < today() ? 'neg' : 'warn')}>{r.due_date < today() ? 'Vencido' : r.type === 'receita' ? 'A receber' : 'A pagar'}</span> },
     { key: 'amount', label: 'Valor', type: 'money', render: (r) => <span className={r.type === 'receita' ? 'pos' : 'neg'}>{r.type === 'receita' ? '+' : '−'} {brl(r.amount)}</span> },
   ].filter(Boolean);
 
@@ -132,7 +134,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
       <Crud key={ver} item="lançamento" table="transactions" title={title} businessId={businessId} fields={fields} columns={columns} lookups={lookups}
         onChanged={() => setVer((v) => v + 1)}
         defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '' }} filterRows={filterRows}
-        rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { await save('transactions', { id: r.id, status: 'pago', paid_at: today() }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}
+        rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { const x = await ask({ type: r.type, title: r.description, amount: r.amount, due: r.due_date, notes: r.notes }); if (!x) return; await save('transactions', { id: r.id, status: 'pago', paid_at: x.paid_at, notes: x.notes || null }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}
         toolbar={<>
           <input type="month" value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} aria-label="Mês" />
           {!businessId && <select value={f.biz} onChange={(e) => setF({ ...f, biz: e.target.value })} aria-label="Negócio"><option value="">Todos os negócios</option>{businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
@@ -140,6 +142,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
           {!preset.status && <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Todos</option><option value="previsto">Em aberto</option><option value="pago">Pagos</option></select>}
           {!clientId && <button className="btn ghost" onClick={copyFixed} title="Cria no mês filtrado os lançamentos fixos do mês anterior">Copiar fixos</button>}
         </>} />
+      {dlg}
     </>
   );
 }
@@ -391,11 +394,18 @@ export function MonthBills({ business, onChanged }) {
   const [rows, setRows] = useState(null);
   const [add, setAdd] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [dlg, ask] = usePayDialog();
   const load = () => list('transactions', { business_id: business.id }).then((r) => setRows(r.filter((t) => t.due_date.startsWith(month)).sort((a, b) => a.due_date.localeCompare(b.due_date))));
   useEffect(() => { load(); }, [business.id, month]);
   const flip = async (t) => {
+    let patch = { id: t.id, status: 'previsto', paid_at: null };
+    if (t.status !== 'pago') {
+      const r = await ask({ type: t.type, title: t.description, amount: t.amount, due: t.due_date, notes: t.notes });
+      if (!r) return;
+      patch = { id: t.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null };
+    }
     setBusy(t.id);
-    await save('transactions', t.status === 'pago' ? { id: t.id, status: 'previsto', paid_at: null } : { id: t.id, status: 'pago', paid_at: today() });
+    await save('transactions', patch);
     await load(); setBusy(null); onChanged && onChanged();
   };
   const submit = async (e) => {
@@ -416,7 +426,7 @@ export function MonthBills({ business, onChanged }) {
             const paid = t.status === 'pago'; const late = !paid && t.due_date < today();
             return (
               <li key={t.id}>
-                <span><b>{t.description}</b>{t.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><small className="muted">{brl(t.amount)}{t.type === 'despesa' && t.nature === 'investimento' ? ' · investimento' : ''}</small></span>
+                <span><b>{t.description}</b>{t.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><small className="muted">{brl(t.amount)}{t.type === 'despesa' && t.nature === 'investimento' ? ' · investimento' : ''}{paid && timing(t.paid_at, t.due_date) ? ` · ${timing(t.paid_at, t.due_date)}` : ''}</small>{t.notes && <small className="obs">{t.notes}</small>}</span>
                 <button className={'paycheck ' + (paid ? 'on' : late ? 'late' : '')} disabled={busy === t.id} onClick={() => flip(t)} title={paid ? 'Clique para desfazer' : 'Dar baixa'}>
                   <i>{paid ? '✓' : ''}</i><span>{busy === t.id ? 'Salvando…' : paid ? `${type === 'receita' ? 'Recebido' : 'Pago'} ${dateBR(t.paid_at).slice(0, 5)}` : late ? `Vencido ${dateBR(t.due_date).slice(0, 5)}` : `Vence ${dateBR(t.due_date).slice(0, 5)}`}</span>
                 </button>
@@ -438,6 +448,7 @@ export function MonthBills({ business, onChanged }) {
       </div>
       {!rows ? <p className="muted pad">Carregando…</p> : <div className="bills">{col('receita')}{col('despesa')}</div>}
       <p className="muted small mx pb">Tudo aqui já está no Financeiro, no centro de custo {business.name.trim()}.</p>
+      {dlg}
       {add && (
         <Modal title="Novo lançamento" onClose={() => setAdd(null)}>
           <form className="form-grid" onSubmit={submit}>
@@ -454,4 +465,32 @@ export function MonthBills({ business, onChanged }) {
       )}
     </section>
   );
+}
+
+/* ---------------- Janela de baixa (data real + observação) ---------------- */
+const diffDays = (a, b) => Math.round((new Date(a + 'T00:00:00Z') - new Date(b + 'T00:00:00Z')) / 864e5);
+export function timing(paid, due) {
+  if (!paid || !due) return '';
+  const d = diffDays(paid, due);
+  return d === 0 ? 'no dia' : d < 0 ? `${-d} dia${d < -1 ? 's' : ''} antes` : `${d} dia${d > 1 ? 's' : ''} de atraso`;
+}
+export function usePayDialog() {
+  const [req, setReq] = useState(null);
+  const ask = (info) => new Promise((resolve) => setReq({ ...info, resolve, paid_at: today(), notes: info.notes || '' }));
+  const close = (val) => { req.resolve(val); setReq(null); };
+  const el = req && (
+    <Modal title={req.type === 'despesa' ? 'Confirmar pagamento' : 'Confirmar recebimento'} onClose={() => close(null)}>
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); close({ paid_at: req.paid_at, notes: req.notes }); }}>
+        <div className="pay-sum full">
+          <b>{req.title}</b>
+          <span>{brl(req.amount)} · vencimento {dateBR(req.due)}</span>
+        </div>
+        <label className="field"><span>{req.type === 'despesa' ? 'Pago em' : 'Recebido em'}</span><input type="date" required value={req.paid_at} onChange={(e) => setReq({ ...req, paid_at: e.target.value })} /></label>
+        <div className="field"><span>Situação</span><b className={'timing ' + (diffDays(req.paid_at, req.due) > 0 ? 'neg' : 'pos')}>{timing(req.paid_at, req.due) ? `Pagou ${timing(req.paid_at, req.due)}` : ''}</b></div>
+        <label className="field full"><span>Observação</span><textarea rows={3} value={req.notes} onChange={(e) => setReq({ ...req, notes: e.target.value })} placeholder="Ex.: pagou via PIX no dia 15, combinado por WhatsApp" /></label>
+        <div className="modal-actions full"><button type="button" className="btn ghost" onClick={() => close(null)}>Cancelar</button><button className="btn">Confirmar baixa</button></div>
+      </form>
+    </Modal>
+  );
+  return [el, ask];
 }

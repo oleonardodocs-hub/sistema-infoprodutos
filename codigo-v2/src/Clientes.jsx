@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Crud, useRows, Modal, Confirm } from './ui.jsx';
 import { save, remove, list } from './db.js';
-import { Progress, Tasks, Ledger } from './parts.jsx';
+import { Progress, Tasks, Ledger, usePayDialog, timing } from './parts.jsx';
 import { brl, dateBR, today, COUNTRY_OPTS, countryLabel } from './config.js';
 import * as cofre from './vault.js';
 import { syncRecurring } from './sync.js';
@@ -175,6 +175,7 @@ export function ClientsList({ business, clients, contracts, reload, go, base }) 
         </table></div>
       )}
       {form && <ClientForm business={business} initial={form} onClose={() => setForm(null)} onSaved={(s) => { setForm(null); reload(); go(`${base}/clientes/${s.id}`); }} />}
+      {pay.dlg}
     </section>
   );
 }
@@ -257,6 +258,7 @@ export function ClientPage({ business, client, contracts, lookups, reload, go, b
       <Tasks businessId={business.id} clientId={c.id} title="Tarefas do cliente" />
       <Ledger businessId={business.id} clientId={c.id} preset={{ month: '' }} title="Financeiro do cliente" hideKpis />
 
+      {pay.dlg}
       {edit && <ClientForm business={business} initial={c} onClose={() => setEdit(false)} onSaved={(s) => { setEdit(false); setC(s); reload(); }} />}
       {del && <Confirm text={`Excluir o cliente "${c.name}"? Contratos e lançamentos ficam sem cliente vinculado; acessos e tarefas dele são apagados.`} onNo={() => setDel(false)}
         onYes={async () => { await remove('clients', c.id); reload(); go(`${base}/clientes`); }} />}
@@ -360,17 +362,21 @@ export function usePayments(businessId, contracts, month) {
   // Um item por contrato mensal ativo do cliente
   const items = (clientId) => monthly(clientId).map((c) => {
     const t = charge(c);
-    return { contract: c, status: t?.status === 'pago' ? 'pago' : 'aberto', value: Number(c.value), due: t?.due_date || dueOf(month, c.due_day), paidAt: t?.paid_at };
+    return { contract: c, status: t?.status === 'pago' ? 'pago' : 'aberto', value: Number(c.value), due: t?.due_date || dueOf(month, c.due_day), paidAt: t?.paid_at, notes: t?.notes };
   });
+  const [dlg, ask] = usePayDialog();
   const toggle = async (client, c, pay) => {
     const t = charge(c);
     if (pay) {
-      if (t) { if (t.status !== 'pago') await save('transactions', { id: t.id, status: 'pago', paid_at: today() }); }
-      else await save('transactions', { business_id: businessId, type: 'receita', category: 'Mensalidade', description: `Mensalidade · ${client.name} · ${c.title.trim()}`, amount: c.value, due_date: dueOf(month, c.due_day), status: 'pago', paid_at: today(), recurrence: 'unica', client_id: client.id, contract_id: c.id });
+      const due = t?.due_date || dueOf(month, c.due_day);
+      const r = await ask({ type: 'receita', title: `${client.name} · ${c.title.trim()}`, amount: c.value, due, notes: t?.notes });
+      if (!r) return;
+      if (t) await save('transactions', { id: t.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null });
+      else await save('transactions', { business_id: businessId, type: 'receita', category: 'Mensalidade', description: `Mensalidade · ${client.name} · ${c.title.trim()}`, amount: c.value, due_date: due, status: 'pago', paid_at: r.paid_at, notes: r.notes || null, recurrence: 'unica', client_id: client.id, contract_id: c.id });
     } else if (t) await save('transactions', { id: t.id, status: 'previsto', paid_at: null });
     await reload();
   };
-  return { items, toggle, ready: !!txs };
+  return { items, toggle, ready: !!txs, dlg };
 }
 
 export function PayCheck({ st, onToggle, compact }) {
@@ -381,7 +387,7 @@ export function PayCheck({ st, onToggle, compact }) {
   return (
     <button className={'paycheck ' + (paid ? 'on' : late ? 'late' : '')} disabled={busy}
       onClick={async (e) => { e.stopPropagation(); setBusy(true); await onToggle(!paid); setBusy(false); }}
-      title={paid ? 'Clique para desfazer' : 'Marcar como pago'}>
+      title={paid ? `${timing(st.paidAt, st.due) ? 'Pagou ' + timing(st.paidAt, st.due) + '. ' : ''}${st.notes ? st.notes + '. ' : ''}Clique para desfazer` : 'Marcar como pago'}>
       <i>{paid ? '✓' : ''}</i>
       <span>{busy ? 'Salvando…' : paid ? `Pago ${dateBR(st.paidAt).slice(0, 5)}` : late ? `Vencido ${dateBR(st.due).slice(0, 5)}` : compact ? 'Pagar' : `Vence ${dateBR(st.due).slice(0, 5)}`}</span>
     </button>
@@ -413,9 +419,10 @@ export function PaymentsPanel({ business, clients, contracts }) {
         <div className="row-gap"><span className="muted small">{brl(got)} de {brl(total)}</span><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" /></div>
       </div>
       {total > 0 && <div className="mx"><Progress value={got} target={total} color="var(--green)" /></div>}
+      {pay.dlg}
       {!pay.ready ? <p className="muted pad">Carregando…</p> : rows.length === 0 ? <p className="muted pad">Nenhum cliente com contrato mensal ativo.</p> : (
         <ul className="ops pay-list">{rows.map(({ c, it }) => (
-          <li key={it.contract.id}><span><b>{c.name}</b><br /><small className="muted">{it.contract.title.trim()} · {brl(it.value)}</small></span><PayCheck st={it} onToggle={(p) => pay.toggle(c, it.contract, p)} /></li>
+          <li key={it.contract.id}><span><b>{c.name}</b><br /><small className="muted">{it.contract.title.trim()} · {brl(it.value)}{it.status === 'pago' && timing(it.paidAt, it.due) ? ` · pagou ${timing(it.paidAt, it.due)}` : ''}</small>{it.notes && <small className="obs">{it.notes}</small>}</span><PayCheck st={it} onToggle={(p) => pay.toggle(c, it.contract, p)} /></li>
         ))}</ul>
       )}
     </section>

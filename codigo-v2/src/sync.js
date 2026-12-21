@@ -41,13 +41,20 @@ async function run() {
     }
   }
 
-  // Lançamentos fixos (repete todo mês) sem contrato: copia do mês anterior para o atual
-  const prev = addMonths(cur, -1);
-  const fixed = txs.filter((t) => t.recurrence === 'mensal' && !t.contract_id && t.due_date.startsWith(prev));
-  for (const t of fixed) {
-    const has = txs.some((x) => x.business_id === t.business_id && x.description === t.description && x.type === t.type && x.due_date.startsWith(cur));
-    if (has) continue;
-    inserts.push({ business_id: t.business_id, type: t.type, nature: t.nature, category: t.category, description: t.description, amount: t.amount, due_date: dueOf(cur, Number(t.due_date.slice(8))), status: 'previsto', recurrence: 'mensal', client_id: t.client_id });
+  // Lançamentos fixos (repete todo mês) sem contrato: mantém o mês atual e o próximo
+  const series = {};
+  for (const t of txs.filter((t) => t.recurrence === 'mensal' && !t.contract_id)) {
+    const k = t.business_id + '|' + t.type + '|' + t.description;
+    if (!series[k] || series[k].due_date < t.due_date) series[k] = t;
+  }
+  for (const t of Object.values(series)) {
+    for (const m of months) {
+      if (m <= t.due_date.slice(0, 7)) continue;
+      const has = txs.some((x) => x.business_id === t.business_id && x.description === t.description && x.type === t.type && x.due_date.startsWith(m))
+        || inserts.some((x) => x.business_id === t.business_id && x.description === t.description && x.type === t.type && x.due_date.startsWith(m));
+      if (has) continue;
+      inserts.push({ business_id: t.business_id, type: t.type, nature: t.nature, category: t.category, description: t.description, amount: t.amount, due_date: dueOf(m, Number(t.due_date.slice(8))), status: 'previsto', recurrence: 'mensal', client_id: t.client_id });
+    }
   }
 
   for (const row of inserts) await sb.from('transactions').insert(row); // índice único evita duplicar cobrança de contrato

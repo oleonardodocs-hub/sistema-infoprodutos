@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { list, transactionsBetween, utmifyBetween, utmifyCountries, save } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
-import { Kpi, Bars, Legend, CountMoney, useCountUp } from './parts.jsx';
+import { Kpi, Bars, Legend, CountMoney, useCountUp, usePayDialog } from './parts.jsx';
 import { PERIODS, periodRange, lastMonths, brl, brlShort, pct, dateBR, today, countryLabel } from './config.js';
 import WorldMap from './WorldMap.jsx';
 
@@ -14,6 +14,7 @@ export default function CommandCenter({ businesses, go, onNew, theme }) {
   const [clients, setClients] = useState([]);
   const [tick, setTick] = useState(0);
   const [feedIdx, setFeedIdx] = useState(0);
+  const [dlg, ask] = usePayDialog();
   const t0 = today();
   const [from, to] = periodRange(period);
   const months = useMemo(() => lastMonths(6), []);
@@ -65,10 +66,11 @@ export default function CommandCenter({ businesses, go, onNew, theme }) {
     clients.filter((c) => c.started_at && c.started_at >= from && (!sel || c.business_id === sel.id))
       .forEach((c) => feed.push({ key: 'c' + c.id, color: 'var(--green)', text: `Novo cliente · ${c.name} (${countryLabel(c.country)})` }));
   }
-  const markPaid = async (x) => { await save('transactions', { id: x.id, status: 'pago', paid_at: t0 }); setTick((n) => n + 1); };
+  const markPaid = async (x) => { const r = await ask({ type: x.type, title: x.description, amount: x.amount, due: x.due_date, notes: x.notes }); if (!r) return; await save('transactions', { id: x.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null }); setTick((n) => n + 1); };
 
   return (
     <div className="cc">
+      {dlg}
       <div className="cc-top">
         <nav className="tabs" aria-label="Negócios">
           <button className={!sel ? 'on' : ''} onClick={() => setTab('geral')}>Geral</button>
