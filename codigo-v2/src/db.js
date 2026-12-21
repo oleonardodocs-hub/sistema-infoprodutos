@@ -6,7 +6,7 @@ const KEY = 'sb_publishable_ErkLvJRlI1gt2Kb0041mxQ_6XEV1wz-';
 
 export const sb = createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions'];
+export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions', 'goals'];
 
 function fail(error) {
   if (error) throw new Error(error.message);
@@ -68,4 +68,9 @@ export async function backupAll() {
   const out = { gerado_em: new Date().toISOString(), versao: 2 };
   for (const t of TABLES) out[t] = await list(t);
   return out;
+}
+
+export async function setGoal(business_id, month, metric, target) {
+  const { error } = await sb.from('goals').upsert({ business_id, month, metric, target: Number(target) || 0 }, { onConflict: 'business_id,month,metric' });
+  fail(error);
 }

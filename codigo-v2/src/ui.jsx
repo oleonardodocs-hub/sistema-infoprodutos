@@ -78,7 +78,7 @@ export function formatCell(c, r, lookups) {
 }
 
 // Tela genérica de cadastro (lista + formulário)
-export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText }) {
+export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel }) {
   const [rows, reload, err] = useRows(table, businessId);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
@@ -89,8 +89,9 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
   const submit = async (e) => {
     e.preventDefault();
     try {
-      const row = { ...edit };
+      let row = { ...edit };
       fields.forEach((f) => { if (f.type === 'money' && row[f.key] !== '' && row[f.key] != null) row[f.key] = Number(row[f.key]); });
+      if (beforeSave) row = beforeSave(row);
       await save(table, { business_id: businessId, ...row });
       setEdit(null);
       refresh();
@@ -111,7 +112,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
         <div className="row-gap">
           {toolbar}
           <input className="search" placeholder="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="btn" onClick={() => { setMsg(''); setEdit({ ...defaults }); }}>+ Novo</button>
+          <button className="btn" onClick={() => { setMsg(''); setEdit({ ...defaults }); }}>{newLabel || '+ Novo'}</button>
         </div>
       </div>
       {err && <p className="error">{err}</p>}
@@ -123,7 +124,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
             <thead><tr>{columns.map((c) => <th key={c.key} className={c.type === 'money' ? 'num' : ''}>{c.label}</th>)}<th /></tr></thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={onRowClick ? 'clickable' : ''} onClick={onRowClick ? (e) => !e.target.closest('button,a') && onRowClick(r) : undefined}>
                   {columns.map((c) => <td key={c.key} className={c.type === 'money' ? 'num' : ''}>{formatCell(c, r, lookups)}</td>)}
                   <td className="actions">
                     {rowActions && rowActions(r, refresh)}

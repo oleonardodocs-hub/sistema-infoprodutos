@@ -1,0 +1,227 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Crud, useRows } from './ui.jsx';
+import { list, utmifyBetween } from './db.js';
+import { summarize, monthlySeries } from './metrics.js';
+import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend } from './parts.jsx';
+import { clientFields, Contratos } from './Agencia.jsx';
+import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel } from './config.js';
+
+const thisMonth = () => today().slice(0, 7);
+
+// Números de um negócio: mês atual, acumulado e retorno do investimento
+export function useBizNumbers(business) {
+  const [txs, setTxs] = useState(null);
+  const [utm, setUtm] = useState([]);
+  useEffect(() => {
+    list('transactions', { business_id: business.id }).then(setTxs);
+    if (business.auto_source) utmifyBetween('2000-01-01', today()).then(setUtm);
+  }, [business.id]);
+  return useMemo(() => {
+    if (!txs) return null;
+    const m = thisMonth();
+    const mo = summarize([business], txs.filter((t) => t.due_date.startsWith(m)), utm.filter((u) => u.date.startsWith(m))).by[business.id];
+    const all = summarize([business], txs, utm).by[business.id];
+    const months = lastMonths(6);
+    const series = monthlySeries([business], months, txs, utm, business.id);
+    const last3 = series.slice(-4, -1);
+    const avgLucro = last3.length ? last3.reduce((s, x) => s + x.lucro, 0) / last3.length : 0;
+    const recup = all.investimento ? Math.min(1, Math.max(0, all.lucro / all.investimento)) : 0;
+    const falta = Math.max(0, all.investimento - Math.max(0, all.lucro));
+    const mesesPayback = all.investimento && falta > 0 && avgLucro > 0 ? Math.ceil(falta / avgLucro) : null;
+    return { mo, all, series, recup, falta, mesesPayback, txs };
+  }, [txs, utm, business]);
+}
+
+export function NegociosList({ businesses, go, onNew }) {
+  const outros = businesses.filter((b) => b.kind === 'outros');
+  return (
+    <div className="ws">
+      <div className="ws-head">
+        <div><p className="eyebrow">Frentes de faturamento</p><h1>Negócios</h1><p className="muted">Cada negócio com seu faturamento, custos, investimento e metas. Tudo soma no Financeiro e no Centro de Comando.</p></div>
+        <button className="btn" onClick={onNew}>+ Novo negócio</button>
+      </div>
+      <section className="biz-cards">
+        {outros.map((b) => <BizCard key={b.id} b={b} onClick={() => go(`negocios/${b.id}`)} />)}
+        <button className="biz-card empty" onClick={onNew}><b>+ Criar negócio</b><span className="muted">Totem, locação, serviço pontual, o que vier</span></button>
+      </section>
+    </div>
+  );
+}
+
+function BizCard({ b, onClick }) {
+  const n = useBizNumbers(b);
+  return (
+    <button className="biz-card" style={{ '--c': b.color }} onClick={onClick}>
+      <div className="biz-head"><i className="dot" style={{ background: b.color }} /><b>{b.name}</b></div>
+      {b.description && <span className="muted small clamp">{b.description}</span>}
+      {!n ? <span className="muted small">Carregando…</span> : (
+        <>
+          <div className="biz-nums">
+            <div><span>Faturamento mês</span><strong>{brlShort(n.mo.receita)}</strong></div>
+            <div><span>Custos mês</span><strong>{brlShort(n.mo.custo)}</strong></div>
+            <div><span>Lucro mês</span><strong className={n.mo.lucro >= 0 ? 'pos' : 'neg'}>{brlShort(n.mo.lucro)}</strong></div>
+          </div>
+          {n.all.investimento > 0 ? (
+            <>
+              <div className="meter"><i style={{ width: `${n.recup * 100}%` }} /></div>
+              <span className="biz-foot">Investimento {brlShort(n.all.investimento)} · {pct(n.recup)} recuperado</span>
+            </>
+          ) : <span className="biz-foot">Sem investimento registrado</span>}
+        </>
+      )}
+    </button>
+  );
+}
+
+const ALL_TABS = [['visao', 'Visão geral', null], ['financeiro', 'Financeiro', null], ['clientes', 'Clientes', 'clientes'], ['contratos', 'Contratos', 'contratos'],
+  ['mensalidades', 'Mensalidades', 'mensalidades'], ['ativos', 'Ativos', 'ativos'], ['tarefas', 'Tarefas', 'entregas'], ['comercial', 'Comercial', 'funil'], ['metas', 'Metas', null]];
+
+export function NegocioPage({ business, tab, go, onSettings, businesses }) {
+  const tabs = ALL_TABS.filter(([, , mod]) => !mod || business.modules.includes(mod));
+  const active = tabs.some(([k]) => k === tab) ? tab : 'visao';
+  const [clients, reloadClients] = useRows('clients', business.id);
+  const [contracts, reloadContracts] = useRows('contracts', business.id);
+  const lookups = useMemo(() => ({ clients: (clients || []).map((c) => [c.id, c.name]), contracts: (contracts || []).map((c) => [c.id, c.title]) }), [clients, contracts]);
+  const reload = () => { reloadClients(); reloadContracts(); };
+  const base = `negocios/${business.id}`;
+  return (
+    <div className="ws">
+      <button className="link back" onClick={() => go('negocios')}>← Negócios</button>
+      <div className="ws-head">
+        <div>
+          <p className="eyebrow"><i className="dot" style={{ background: business.color }} /> Negócio</p>
+          <h1>{business.name}</h1>
+          {business.description && <p className="muted">{business.description}</p>}
+        </div>
+        <button className="btn ghost" onClick={onSettings}>Configurar negócio</button>
+      </div>
+      <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
+      {active === 'visao' && <Visao business={business} go={(t) => go(`${base}/${t}`)} />}
+      {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
+      {active === 'clientes' && <Crud table="clients" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
+        defaults={{ status: 'ativo', country: 'Brazil', started_at: today() }} newLabel="+ Cliente"
+        columns={[{ key: 'name', label: 'Cliente', render: (r) => <><b>{r.name}</b><br /><span className="muted small">{r.contact}</span></> }, { key: 'country', label: 'País', render: (r) => countryLabel(r.country) }, { key: 'phone', label: 'Telefone' }, { key: 'started_at', label: 'Desde', type: 'date' }, { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : '')}>{r.status === 'ativo' ? 'Ativo' : 'Inativo'}</span> }]} />}
+      {active === 'contratos' && <Contratos business={business} lookups={lookups} reload={reload} />}
+      {active === 'mensalidades' && <Mensalidades businessId={business.id} contracts={contracts} clients={clients} />}
+      {active === 'ativos' && <Ativos business={business} lookups={lookups} reload={reload} />}
+      {active === 'tarefas' && <Tasks businessId={business.id} clients={clients || []} />}
+      {active === 'comercial' && <Funil businessId={business.id} />}
+      {active === 'metas' && <GoalsEditor businessId={business.id} metrics={business.modules.includes('clientes') ? ['faturamento', 'lucro', 'novos_clientes'] : ['faturamento', 'lucro']} />}
+    </div>
+  );
+}
+
+function Visao({ business, go }) {
+  const n = useBizNumbers(business);
+  const [get] = useGoals(business.id);
+  if (!n) return <p className="muted">Carregando…</p>;
+  const m = thisMonth();
+  const meta = get(m, 'faturamento'), metaL = get(m, 'lucro');
+  const fixos = n.txs.filter((t) => t.type === 'despesa' && t.nature === 'fixo' && t.due_date.startsWith(m));
+  const invest = n.txs.filter((t) => t.type === 'despesa' && t.nature === 'investimento').sort((a, b) => b.due_date.localeCompare(a.due_date));
+  return (
+    <>
+      <div className="kpis">
+        <Kpi label={`Faturamento · ${monthLabel(m).split(' ')[0]}`} value={brl(n.mo.receita)} sub={meta ? `Meta ${brl(meta)} · ${pct(n.mo.receita / meta)}` : `${brl(n.mo.aReceber)} a receber`} tone="rev">
+          {meta > 0 && <Progress value={n.mo.receita} target={meta} />}
+        </Kpi>
+        <Kpi label="Custos do mês" value={brl(n.mo.custo)} sub={`Fixo ${brl(n.mo.fixo)} · Operacional ${brl(n.mo.variavel)}`} tone="cost" />
+        <Kpi label="Lucro do mês" value={brl(n.mo.lucro)} sub={metaL ? `Meta ${brl(metaL)}` : `Margem ${pct(n.mo.margem)}`} tone={n.mo.lucro >= 0 ? 'pos' : 'neg'}>
+          {metaL > 0 && <Progress value={Math.max(0, n.mo.lucro)} target={metaL} color="var(--green)" />}
+        </Kpi>
+        <Kpi label="Investimento total" value={brl(n.all.investimento)} sub={n.all.investimento ? `${pct(n.recup)} recuperado` : 'Equipamento, implantação'} tone="warn">
+          {n.all.investimento > 0 && <Progress value={n.recup} target={1} color="var(--amber)" />}
+        </Kpi>
+      </div>
+      <div className="cc-grid">
+        <section className="panel">
+          <div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div>
+          <Bars data={n.series} />
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Retorno do investimento</h2></div>
+          <ul className="ops">
+            <li><span>Investido</span><b>{brl(n.all.investimento)}</b></li>
+            <li><span>Lucro acumulado</span><b className={n.all.lucro >= 0 ? 'pos' : 'neg'}>{brl(n.all.lucro)}</b></li>
+            <li><span>Falta recuperar</span><b>{brl(n.falta)}</b></li>
+            <li><span>Previsão de retorno</span><b>{!n.all.investimento ? '—' : n.falta === 0 ? 'Recuperado' : n.mesesPayback ? `~${n.mesesPayback} meses` : 'Sem lucro médio'}</b></li>
+          </ul>
+          <p className="muted small mx pb">Lucro = faturamento menos custos fixos e operacionais. Investimento fica separado.</p>
+        </section>
+      </div>
+      <div className="cc-grid two">
+        <section className="panel">
+          <div className="panel-head"><h2>Custos fixos do mês</h2><button className="link" onClick={() => go('financeiro')}>Abrir financeiro</button></div>
+          {fixos.length === 0 ? <p className="muted pad">Nenhum custo fixo lançado neste mês.</p> : (
+            <ul className="ops">{fixos.map((t) => <li key={t.id}><span>{t.description}</span><b>{brl(t.amount)}</b></li>)}</ul>
+          )}
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Investimentos</h2></div>
+          {invest.length === 0 ? <p className="muted pad">Lance como despesa com natureza "Investimento".</p> : (
+            <ul className="ops">{invest.map((t) => <li key={t.id}><span>{t.description}<br /><small className="muted">{dateBR(t.due_date)}</small></span><b>{brl(t.amount)}</b></li>)}</ul>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Ativos({ business, lookups, reload }) {
+  const ST = [['estoque', 'Em estoque'], ['ativo', 'Instalado'], ['manutencao', 'Manutenção'], ['retirado', 'Retirado']];
+  return <Crud table="assets" title="Ativos" businessId={business.id} lookups={lookups} onChanged={reload} defaults={{ status: 'ativo' }} newLabel="+ Ativo"
+    fields={[
+      { key: 'name', label: 'Identificação (ex.: Totem 01)', required: true }, { key: 'serial', label: 'Nº de série' },
+      { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients' }, { key: 'contract_id', label: 'Contrato', type: 'select', lookup: 'contracts' },
+      { key: 'location', label: 'Local de instalação', full: true }, { key: 'monthly_value', label: 'Mensalidade (R$)', type: 'money' },
+      { key: 'installed_at', label: 'Instalado em', type: 'date' }, { key: 'status', label: 'Status', type: 'select', required: true, options: ST },
+      { key: 'notes', label: 'Observações', type: 'textarea', full: true },
+    ]}
+    columns={[
+      { key: 'name', label: 'Ativo', render: (r) => <><b>{r.name}</b><br /><span className="muted small">{r.serial}</span></> },
+      { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients' }, { key: 'location', label: 'Local' },
+      { key: 'installed_at', label: 'Instalação', type: 'date' },
+      { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : r.status === 'manutencao' ? 'warn' : '')}>{ST.find(([k]) => k === r.status)?.[1]}</span> },
+      { key: 'monthly_value', label: 'Mensalidade', type: 'money' },
+    ]} />;
+}
+
+export function InfoprodutoPage({ business, tab, go, onSettings, businesses }) {
+  const TABS = [['visao', 'Visão geral'], ['produtos', 'Produtos'], ['financeiro', 'Financeiro'], ['metas', 'Metas']];
+  const active = TABS.some(([k]) => k === tab) ? tab : 'visao';
+  const n = useBizNumbers(business);
+  const [get] = useGoals(business.id);
+  const m = thisMonth();
+  return (
+    <div className="ws">
+      <div className="ws-head">
+        <div><p className="eyebrow"><i className="dot" style={{ background: business.color }} /> Infoproduto</p><h1>{business.name}</h1></div>
+        <button className="btn ghost" onClick={onSettings}>Configurar</button>
+      </div>
+      <Tabs items={TABS} active={active} onPick={(k) => go(`infoproduto/${k}`)} />
+      {active === 'visao' && (!n ? <p className="muted">Carregando…</p> : (
+        <>
+          {!business.auto_source && <p className="note">Ative "Receber vendas da UTMify" em Configurar para os números entrarem sozinhos.</p>}
+          <div className="kpis">
+            <Kpi label="Faturamento do mês" value={brl(n.mo.receita)} sub={get(m, 'faturamento') ? `Meta ${brl(get(m, 'faturamento'))}` : 'Hotmart, já líquido'} tone="rev">
+              {get(m, 'faturamento') > 0 && <Progress value={n.mo.receita} target={get(m, 'faturamento')} />}
+            </Kpi>
+            <Kpi label="Investimento em anúncios" value={brl(n.mo.ads)} sub="UTMify" tone="cost" />
+            <Kpi label="Outros custos" value={brl(n.mo.custo - n.mo.ads)} sub="Lançados no financeiro" />
+            <Kpi label="Lucro do mês" value={brl(n.mo.lucro)} sub={`ROAS ${n.mo.ads ? (n.mo.receita / n.mo.ads).toFixed(2).replace('.', ',') : '0'}`} tone={n.mo.lucro >= 0 ? 'pos' : 'neg'} />
+          </div>
+          <section className="panel"><div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div><Bars data={n.series} /></section>
+        </>
+      ))}
+      {active === 'produtos' && (
+        <section className="panel pad">
+          <h2>Produtos</h2>
+          <p className="muted">Os produtos, BMs e o Dashboard Sales continuam no sistema atual enquanto redesenhamos este módulo.</p>
+          <a className="btn" href="../#produtos" target="_blank" rel="noreferrer">Abrir produtos no sistema atual</a>
+        </section>
+      )}
+      {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
+      {active === 'metas' && <GoalsEditor businessId={business.id} metrics={['faturamento', 'lucro']} />}
+    </div>
+  );
+}
