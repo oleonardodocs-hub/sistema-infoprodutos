@@ -9,6 +9,12 @@ function smooth(pts) {
   m.push(d[0]);
   for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
   m.push(d[n - 2]);
+  // Fritsch-Carlson: evita a curva passar dos pontos (sem "barrigas" falsas)
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
   let p = `M${pts[0][0]},${pts[0][1]}`;
   for (let i = 0; i < n - 1; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = (x1 - x0) / 3;
