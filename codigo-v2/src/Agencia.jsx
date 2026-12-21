@@ -3,6 +3,7 @@ import { Crud, useRows } from './ui.jsx';
 import { save, list } from './db.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger } from './parts.jsx';
 import { ClientsList, ClientPage, Contratos, daysTo, PaymentsPanel } from './Clientes.jsx';
+import { FinDash, ClientRanking } from './Financeiro.jsx';
 import { brl, dateBR, today, COUNTRY_OPTS, countryLabel, monthLabel, monthEnd } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['clientes', 'Clientes'], ['contratos', 'Contratos'], ['mensalidades', 'Mensalidades'], ['onboarding', 'Onboarding'], ['tarefas', 'Tarefas'], ['comercial', 'Comercial'], ['metas', 'Metas'], ['financeiro', 'Financeiro']];
@@ -26,7 +27,7 @@ export default function Agencia({ business, tab, sub, go, onSettings, businesses
         <button className="btn ghost" onClick={onSettings}>Configurar</button>
       </div>
       <Tabs items={TABS} active={active} onPick={(k) => go(`agencia/${k}`)} />
-      {active === 'visao' && <Visao business={business} clients={clients} contracts={contracts} go={go} />}
+      {active === 'visao' && <><FinDash businesses={businesses} scope={business} go={go} ranking={(ctx) => <ClientRanking {...ctx} clients={clients || []} />} /><h3 className="sec-title">Operação da agência</h3><Visao business={business} clients={clients} contracts={contracts} go={go} /></>}
       {active === 'clientes' && (openClient
         ? <ClientPage key={openClient.id} business={business} client={openClient} contracts={contracts} lookups={lookups} reload={reload} go={go} base="agencia" showOnboarding />
         : <ClientsList business={business} clients={clients} contracts={contracts} reload={reload} go={go} base="agencia" />)}

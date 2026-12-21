@@ -4,6 +4,7 @@ import { list, utmifyBetween } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend, MonthBills } from './parts.jsx';
 import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
+import { FinDash, CostRanking, InfoRanking } from './Financeiro.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel } from './config.js';
 
 const thisMonth = () => today().slice(0, 7);
@@ -97,7 +98,7 @@ export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) 
         <button className="btn ghost" onClick={onSettings}>Configurar negócio</button>
       </div>
       <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
-      {active === 'visao' && <><MonthBills business={business} onChanged={() => setVer((v) => v + 1)} /><Visao key={ver} business={business} go={(t) => go(`${base}/${t}`)} /></>}
+      {active === 'visao' && <><FinDash key={'f' + ver} businesses={businesses} scope={business} go={go} ranking={(ctx) => <CostRanking {...ctx} />} /><h3 className="sec-title">Operação do negócio</h3><MonthBills business={business} onChanged={() => setVer((v) => v + 1)} /><Visao key={ver} business={business} go={(t) => go(`${base}/${t}`)} compact /></>}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
       {active === 'clientes' && (sub && (clients || []).find((c) => c.id === sub)
         ? <ClientPage key={sub} business={business} client={clients.find((c) => c.id === sub)} contracts={contracts} lookups={lookups} reload={reload} go={go} base={base} />
@@ -112,7 +113,7 @@ export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) 
   );
 }
 
-function Visao({ business, go }) {
+function Visao({ business, go, compact }) {
   const n = useBizNumbers(business);
   const [get] = useGoals(business.id);
   if (!n) return <p className="muted">Carregando…</p>;
@@ -122,7 +123,7 @@ function Visao({ business, go }) {
   const invest = n.txs.filter((t) => t.type === 'despesa' && t.nature === 'investimento').sort((a, b) => b.due_date.localeCompare(a.due_date));
   return (
     <>
-      <div className="kpis">
+      {!compact && <div className="kpis">
         <Kpi label={`Faturamento · ${monthLabel(m).split(' ')[0]}`} value={brl(n.mo.receita)} sub={meta ? `Meta ${brl(meta)} · ${pct(n.mo.receita / meta)}` : `${brl(n.mo.aReceber)} a receber`} tone="rev">
           {meta > 0 && <Progress value={n.mo.receita} target={meta} />}
         </Kpi>
@@ -133,12 +134,12 @@ function Visao({ business, go }) {
         <Kpi label="Investimento total" value={brl(n.all.investimento)} sub={n.all.investimento ? `${pct(n.recup)} recuperado` : 'Equipamento, implantação'} tone="warn">
           {n.all.investimento > 0 && <Progress value={n.recup} target={1} color="var(--amber)" />}
         </Kpi>
-      </div>
-      <div className="cc-grid">
-        <section className="panel">
+      </div>}
+      <div className={compact ? 'cc-grid one' : 'cc-grid'}>
+        {!compact && <section className="panel">
           <div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div>
           <Bars data={n.series} />
-        </section>
+        </section>}
         <section className="panel">
           <div className="panel-head"><h2>Retorno do investimento</h2></div>
           <ul className="ops">
@@ -203,15 +204,15 @@ export function InfoprodutoPage({ business, tab, go, onSettings, businesses }) {
       {active === 'visao' && (!n ? <p className="muted">Carregando…</p> : (
         <>
           {!business.auto_source && <p className="note">Ative "Receber vendas da UTMify" em Configurar para os números entrarem sozinhos.</p>}
-          <div className="kpis">
-            <Kpi label="Faturamento do mês" value={brl(n.mo.receita)} sub={get(m, 'faturamento') ? `Meta ${brl(get(m, 'faturamento'))}` : 'Hotmart, já líquido'} tone="rev">
-              {get(m, 'faturamento') > 0 && <Progress value={n.mo.receita} target={get(m, 'faturamento')} />}
-            </Kpi>
-            <Kpi label="Investimento em anúncios" value={brl(n.mo.ads)} sub="UTMify" tone="cost" />
-            <Kpi label="Outros custos" value={brl(n.mo.custo - n.mo.ads)} sub="Lançados no financeiro" />
-            <Kpi label="Lucro do mês" value={brl(n.mo.lucro)} sub={`ROAS ${n.mo.ads ? (n.mo.receita / n.mo.ads).toFixed(2).replace('.', ',') : '0'}`} tone={n.mo.lucro >= 0 ? 'pos' : 'neg'} />
-          </div>
-          <section className="panel"><div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div><Bars data={n.series} /></section>
+          <FinDash businesses={businesses} scope={business} go={go}
+            extraKpis={<div className="kpis small">
+              <Kpi label="Investimento em anúncios · mês" value={brl(n.mo.ads)} sub="UTMify" tone="cost" />
+              <Kpi label="ROAS do mês" value={n.mo.ads ? (n.mo.receita / n.mo.ads).toFixed(2).replace('.', ',') : '—'} sub="faturamento ÷ anúncios" tone="rev" />
+              <Kpi label="Meta de faturamento" value={get(m, 'faturamento') ? brl(get(m, 'faturamento')) : '—'} sub={get(m, 'faturamento') ? `${pct(n.mo.receita / get(m, 'faturamento'))} atingido` : 'Defina na aba Metas'} tone="pos">
+                {get(m, 'faturamento') > 0 && <Progress value={n.mo.receita} target={get(m, 'faturamento')} color="var(--green)" />}
+              </Kpi>
+            </div>}
+            ranking={(ctx) => <InfoRanking {...ctx} />} />
         </>
       ))}
       {active === 'produtos' && (

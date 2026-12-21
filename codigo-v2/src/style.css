@@ -486,3 +486,16 @@ tr.sel td { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .month-nav button.today { font-size: 12.5px; font-weight: 600; color: var(--cyan); }
 .month-nav input { height: 36px; }
 .month-name { margin-left: 8px; font-weight: 600; font-size: 15px; }
+
+.share { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.share i { display: block; height: 6px; border-radius: 4px; background: var(--blue); max-width: 80px; min-width: 2px; }
+.share span { min-width: 44px; }
+.share.wide { flex: 1; justify-content: flex-start; margin: 0 12px; }
+.share.wide i { max-width: none; background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+.ops.rank li { align-items: center; gap: 6px; }
+.ops.rank li > span { min-width: 120px; }
+.ops.rank li small { min-width: 54px; text-align: right; }
+
+.sec-title { margin: 8px 0 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--mut); font-weight: 600; }
+
+.cc-grid.one { grid-template-columns: 1fr; }

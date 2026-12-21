@@ -74,3 +74,11 @@ export async function setGoal(business_id, month, metric, target) {
   const { error } = await sb.from('goals').upsert({ business_id, month, metric, target: Number(target) || 0 }, { onConflict: 'business_id,month,metric' });
   fail(error);
 }
+
+export async function utmifyBreakdown(dimension, from, to) {
+  const { data, error } = await sb.from('sales_breakdown').select('key,orders,revenue').eq('dimension', dimension).gte('date', from).lte('date', to);
+  if (error) return [];
+  const map = {};
+  for (const r of data) { const m = (map[r.key] ||= { key: r.key, orders: 0, revenue: 0 }); m.orders += r.orders || 0; m.revenue += Number(r.revenue || 0); }
+  return Object.values(map).sort((a, b) => b.orders - a.orders);
+}

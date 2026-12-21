@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AreaChart, Sparkline, Gauge, Donut, BarPairs, Delta } from './charts.jsx';
-import { transactionsBetween, utmifyBetween, save, list } from './db.js';
+import { transactionsBetween, utmifyBetween, save, list, utmifyBreakdown } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Tabs, Ledger, Bars, Legend, usePayDialog, MonthNav } from './parts.jsx';
-import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths } from './config.js';
+import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths, countryLabel } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['receber', 'Contas a receber'], ['pagar', 'Contas a pagar'], ['extrato', 'Extrato'], ['projecao', 'Projeção'], ['dre', 'DRE']];
 
@@ -39,6 +39,11 @@ const RANGES = [['1M', 1], ['3M', 3], ['6M', 6], ['12M', 12]];
 const METRICS = [['lucro', 'Lucro'], ['receita', 'Faturamento'], ['custo', 'Custos']];
 
 function Visao({ businesses, go }) {
+  return <FinDash businesses={businesses} go={go} ranking={(ctx) => <BizRanking {...ctx} businesses={businesses} go={go} />} />;
+}
+
+// Painel financeiro reutilizável. scope = negócio (ou null para todos).
+export function FinDash({ businesses, scope, go, ranking, extraKpis }) {
   const realCur = today().slice(0, 7);
   const [cur, setCur] = useState(realCur);
   const future = cur > realCur;
@@ -54,16 +59,17 @@ function Visao({ businesses, go }) {
 
   // meses futuros entram como previsto (tratados como realizados só para o cálculo)
   const paid = d.txs.map((t) => (t.due_date.slice(0, 7) > realCur ? { ...t, status: 'pago' } : t)).filter((t) => t.status === 'pago');
+  const pick = (s) => (scope ? s.by[scope.id] : s.total);
   const monthSum = (m, bid) => {
     const s = summarize(businesses, paid.filter((t) => t.due_date.startsWith(m)), d.utm.filter((u) => u.date.startsWith(m)));
-    return bid ? s.by[bid] : s.total;
+    return bid ? s.by[bid] : pick(s);
   };
   const per = Object.fromEntries(months24.map((m) => [m, monthSum(m)]));
   const n = RANGES.find(([k]) => k === range)[1];
   const curM = months24.slice(-n), prevM = months24.slice(-2 * n, -n);
   // No 1M, compara com o mês anterior até o mesmo dia (comparação justa)
   const dayN = today().slice(8);
-  const prevPartial = (() => { const pm = months24[22]; const lim = `${pm}-${dayN}`; return summarize(businesses, paid.filter((t) => t.due_date.startsWith(pm) && t.due_date <= lim), d.utm.filter((u) => u.date.startsWith(pm) && u.date <= lim)).total; })();
+  const prevPartial = (() => { const pm = months24[22]; const lim = `${pm}-${dayN}`; return pick(summarize(businesses, paid.filter((t) => t.due_date.startsWith(pm) && t.due_date <= lim), d.utm.filter((u) => u.date.startsWith(pm) && u.date <= lim))); })();
   const agg = (ms, k) => (n === 1 && cur === realCur && ms.length === 1 && ms[0] === months24[22] ? prevPartial[k] : ms.reduce((s, m) => s + per[m][k], 0));
   const val = (k, ms) => k === 'margem' ? (agg(ms, 'receita') ? agg(ms, 'lucro') / agg(ms, 'receita') : 0) : agg(ms, k);
 
@@ -74,7 +80,7 @@ function Visao({ businesses, go }) {
     let acc = 0;
     chart = Array.from({ length: days }, (_, i) => {
       const day = `${cur}-${String(i + 1).padStart(2, '0')}`;
-      const s = summarize(businesses, paid.filter((t) => t.due_date === day), d.utm.filter((u) => u.date === day)).total;
+      const s = pick(summarize(businesses, paid.filter((t) => t.due_date === day), d.utm.filter((u) => u.date === day)));
       acc += s[metric];
       return { label: String(i + 1).padStart(2, '0'), full: dateBR(day), value: acc };
     });
@@ -86,10 +92,11 @@ function Visao({ businesses, go }) {
   const last12 = months24.slice(-12);
 
   // saúde: recebido do previsto no mês
-  const mTx = d.txs.filter((t) => t.due_date.startsWith(cur));
+  const inScope = (t) => !scope || t.business_id === scope.id;
+  const mTx = d.txs.filter((t) => inScope(t) && t.due_date.startsWith(cur));
   const recPrev = mTx.filter((t) => t.type === 'receita').reduce((s, t) => s + Number(t.amount), 0);
   const recOk = mTx.filter((t) => t.type === 'receita' && t.status === 'pago').reduce((s, t) => s + Number(t.amount), 0);
-  const vencidos = d.txs.filter((t) => t.status === 'previsto' && t.due_date < today() && t.due_date.startsWith(cur));
+  const vencidos = d.txs.filter((t) => inScope(t) && t.status === 'previsto' && t.due_date < today() && t.due_date.startsWith(cur));
 
   // composição de custos no período
   const comp = (k) => curM.reduce((s, m) => s + per[m][k], 0);
@@ -103,7 +110,7 @@ function Visao({ businesses, go }) {
   const custoTotal = parts.reduce((s, p) => s + p.value, 0);
 
   const biz = (id) => businesses.find((b) => b.id === id);
-  const open = (type) => d.txs.filter((x) => x.type === type && x.status === 'previsto' && (cur === realCur ? x.due_date <= ahead : x.due_date.startsWith(cur))).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
+  const open = (type) => d.txs.filter((x) => inScope(x) && x.type === type && x.status === 'previsto' && (cur === realCur ? x.due_date <= ahead : x.due_date.startsWith(cur))).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
   const pay = async (x) => { const r = await ask({ type: x.type, title: x.description, amount: x.amount, due: x.due_date, notes: x.notes }); if (!r) return; await save('transactions', { id: x.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null }); reload(); };
   const List = ({ rows, type }) => rows.length === 0 ? <p className="muted pad">Nada em aberto.</p> : (
     <ul className="due-list">{rows.map((x) => (
@@ -167,6 +174,19 @@ function Visao({ businesses, go }) {
         </section>
       </div>
 
+      {extraKpis}
+      {ranking && ranking({ curM, prevM, months24, paid, d, cur, monthSum, scope })}
+
+      {!scope && <div className="cc-grid two eq">
+        <section className="panel"><div className="panel-head"><h2>A receber{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/receber')}>Ver todas</button></div><List rows={open('receita')} type="receita" /></section>
+        <section className="panel"><div className="panel-head"><h2>A pagar{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/pagar')}>Ver todas</button></div><List rows={open('despesa')} type="despesa" /></section>
+      </div>}
+    </div>
+  );
+}
+
+function BizRanking({ businesses, go, curM, prevM, months24, monthSum }) {
+  return (
       <section className="panel">
         <div className="panel-head"><h2>Por negócio</h2><button className="link" onClick={() => go('financeiro/dre')}>Ver DRE</button></div>
         <div className="table-wrap"><table className="biz-table">
@@ -188,12 +208,6 @@ function Visao({ businesses, go }) {
           })}</tbody>
         </table></div>
       </section>
-
-      <div className="cc-grid two eq">
-        <section className="panel"><div className="panel-head"><h2>A receber{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/receber')}>Ver todas</button></div><List rows={open('receita')} type="receita" /></section>
-        <section className="panel"><div className="panel-head"><h2>A pagar{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/pagar')}>Ver todas</button></div><List rows={open('despesa')} type="despesa" /></section>
-      </div>
-    </div>
   );
 }
 
@@ -311,4 +325,77 @@ function Projecao({ businesses }) {
       ); })()}
     </>
   );
+}
+
+/* ---------- Rankings específicos de cada área ---------- */
+export function ClientRanking({ scope, clients = [], curM, prevM, months24, paid, d }) {
+  const inM = (ms) => (t) => ms.some((m) => t.due_date.startsWith(m));
+  const rec = (cid, ms) => paid.filter((t) => t.business_id === scope.id && t.type === 'receita' && t.client_id === cid && inM(ms)(t)).reduce((s, t) => s + Number(t.amount), 0);
+  const total = paid.filter((t) => t.business_id === scope.id && t.type === 'receita' && inM(curM)(t)).reduce((s, t) => s + Number(t.amount), 0);
+  const late = (cid) => d.txs.filter((t) => t.client_id === cid && t.status === 'previsto' && t.type === 'receita' && t.due_date < today()).length;
+  const rows = clients.map((c) => ({ c, r: rec(c.id, curM), p: rec(c.id, prevM), l: late(c.id) })).filter((x) => x.r || x.l || x.c.status === 'ativo').sort((a, b) => b.r - a.r);
+  return (
+    <section className="panel">
+      <div className="panel-head"><h2>Por cliente</h2><span className="muted small">faturamento recebido no período</span></div>
+      {rows.length === 0 ? <p className="muted pad">Nenhum cliente ainda.</p> : (
+        <div className="table-wrap"><table className="biz-table">
+          <thead><tr><th>Cliente</th><th className="num">Faturamento</th><th className="num">Participação</th><th>Últimos 6 meses</th><th>Pagamentos</th><th className="num">Variação</th></tr></thead>
+          <tbody>{rows.map(({ c, r, p, l }) => (
+            <tr key={c.id}>
+              <td><b>{c.name}</b></td>
+              <td className="num">{brl(r)}</td>
+              <td className="num"><div className="share"><i style={{ width: `${total ? (r / total) * 100 : 0}%` }} /><span>{pct(total ? r / total : 0)}</span></div></td>
+              <td style={{ width: 150 }}><Sparkline values={months24.slice(-6).map((m) => rec(c.id, [m]))} color="var(--blue)" height={30} /></td>
+              <td>{l ? <span className="pill neg">{l} vencido(s)</span> : <span className="pill ok">Em dia</span>}</td>
+              <td className="num"><Delta cur={r} prev={p} /></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+export function InfoRanking({ curM }) {
+  const from = `${curM[0]}-01`, to = monthEnd(curM[curM.length - 1]);
+  const [data, setData] = useState(null);
+  useEffect(() => { Promise.all([utmifyBreakdown('country', from, to), utmifyBreakdown('product', from, to)]).then(([c, p]) => setData({ c, p })); }, [from, to]);
+  const Table = ({ title, rows, label }) => {
+    const max = Math.max(1, ...rows.map((r) => r.orders));
+    return (
+      <section className="panel">
+        <div className="panel-head"><h2>{title}</h2><span className="muted small">pedidos no período</span></div>
+        {rows.length === 0 ? <p className="muted pad">Sem vendas no período.</p> : (
+          <ul className="ops rank">{rows.slice(0, 8).map((r) => (
+            <li key={r.key}><span>{label(r.key)}</span><div className="share wide"><i style={{ width: `${(r.orders / max) * 100}%` }} /></div><b>{r.orders}</b>{r.revenue > 0 && <small className="muted">{brlShort(r.revenue)}</small>}</li>
+          ))}</ul>
+        )}
+      </section>
+    );
+  };
+  if (!data) return <p className="muted">Carregando…</p>;
+  return <div className="cc-grid eq"><Table title="Por país" rows={data.c} label={countryLabel} /><Table title="Por produto" rows={data.p} label={(k) => k} /></div>;
+}
+
+export function CostRanking({ scope, curM, paid }) {
+  const inM = (t) => curM.some((m) => t.due_date.startsWith(m));
+  const group = (type) => {
+    const g = {};
+    paid.filter((t) => t.business_id === scope.id && t.type === type && inM(t)).forEach((t) => { const k = (t.category || t.description || 'Outros').trim(); g[k] = (g[k] || 0) + Number(t.amount); });
+    return Object.entries(g).sort((a, b) => b[1] - a[1]);
+  };
+  const Block = ({ title, rows, color }) => {
+    const tot = rows.reduce((s, [, v]) => s + v, 0);
+    return (
+      <section className="panel">
+        <div className="panel-head"><h2>{title}</h2><span className="muted small">{brl(tot)}</span></div>
+        {rows.length === 0 ? <p className="muted pad">Nada no período.</p> : (
+          <ul className="ops rank">{rows.slice(0, 8).map(([k, v]) => (
+            <li key={k}><span>{k}</span><div className="share wide"><i style={{ width: `${(v / (rows[0][1] || 1)) * 100}%`, background: color }} /></div><b>{brl(v)}</b><small className="muted">{pct(tot ? v / tot : 0)}</small></li>
+          ))}</ul>
+        )}
+      </section>
+    );
+  };
+  return <div className="cc-grid eq"><Block title="Receitas por categoria" rows={group('receita')} color="var(--green)" /><Block title="Custos por categoria" rows={group('despesa')} color="var(--amber)" /></div>;
 }
