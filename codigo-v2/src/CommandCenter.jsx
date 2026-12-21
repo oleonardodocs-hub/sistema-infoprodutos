@@ -57,7 +57,7 @@ export default function CommandCenter({ businesses, go, onNew }) {
       transactionsBetween(lo, hi > ahead ? hi : ahead),
       hasAuto ? utmifyBetween(lo, hi) : [],
       hasAuto ? utmifyCountries(from, to) : [],
-    ]).then(([txs, utm, countries]) => !off && setData({ txs, utm, countries }));
+    ]).then(([txs, utm, countries]) => !off && setData({ txs, utm, countries })).catch((e) => !off && setData({ error: e.message }));
     return () => { off = true; };
   }, [from, to, businesses, tick]);
 
@@ -68,15 +68,15 @@ export default function CommandCenter({ businesses, go, onNew }) {
 
   const sel = tab === 'geral' ? null : businesses.find((b) => b.id === tab) || null;
 
-  const inPeriod = data ? data.txs.filter((x) => x.due_date >= from && x.due_date <= to) : [];
-  const utmPeriod = data ? data.utm.filter((x) => x.date >= from && x.date <= to) : [];
-  const sum = data ? summarize(businesses, inPeriod, utmPeriod, t0) : null;
+  const inPeriod = data && !data.error ? data.txs.filter((x) => x.due_date >= from && x.due_date <= to) : [];
+  const utmPeriod = data && !data.error ? data.utm.filter((x) => x.date >= from && x.date <= to) : [];
+  const sum = data && !data.error ? summarize(businesses, inPeriod, utmPeriod, t0) : null;
   const m = sum ? (sel ? sum.by[sel.id] : sum.total) : null;
-  const series = data ? monthlySeries(businesses, months, data.txs, data.utm, sel?.id, t0) : [];
+  const series = data && !data.error ? monthlySeries(businesses, months, data.txs, data.utm, sel?.id, t0) : [];
 
   const ahead = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
-  const upcoming = data ? data.txs.filter((x) => x.status === 'previsto' && x.due_date <= ahead && (!sel || x.business_id === sel.id)).slice(0, 8) : [];
-  const overdueAll = data ? data.txs.filter((x) => x.status === 'previsto' && x.due_date < t0 && (!sel || x.business_id === sel.id)) : [];
+  const upcoming = data && !data.error ? data.txs.filter((x) => x.status === 'previsto' && x.due_date <= ahead && (!sel || x.business_id === sel.id)).slice(0, 8) : [];
+  const overdueAll = data && !data.error ? data.txs.filter((x) => x.status === 'previsto' && x.due_date < t0 && (!sel || x.business_id === sel.id)) : [];
   const bName = (id) => businesses.find((b) => b.id === id)?.name || '';
   const bColor = (id) => businesses.find((b) => b.id === id)?.color || '#1fa8ff';
 
@@ -131,7 +131,7 @@ export default function CommandCenter({ businesses, go, onNew }) {
         {sel && <button className="btn" onClick={() => go(`n/${sel.id}`)}>Abrir gestão →</button>}
       </div>
 
-      {!m ? <p className="muted">Carregando…</p> : (
+      {data?.error ? <p className="error">Erro ao carregar: {data.error}</p> : !m ? <p className="muted">Carregando…</p> : (
         <>
           <div className="kpis">
             <Kpi label="Faturamento" value={brl(m.receita)} sub={`${brl(m.aReceber)} a receber`} tone="rev" />
