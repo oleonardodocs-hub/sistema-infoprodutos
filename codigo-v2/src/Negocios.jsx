@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crud, useRows } from './ui.jsx';
 import { list, utmifyBetween } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
-import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend } from './parts.jsx';
-import { ClientsList, ClientPage, Contratos, PaymentsPanel } from './Clientes.jsx';
+import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend, MonthBills } from './parts.jsx';
+import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel } from './config.js';
 
 const thisMonth = () => today().slice(0, 7);
@@ -84,6 +84,7 @@ export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) 
   const lookups = useMemo(() => ({ clients: (clients || []).map((c) => [c.id, c.name]), contracts: (contracts || []).map((c) => [c.id, c.title]) }), [clients, contracts]);
   const reload = () => { reloadClients(); reloadContracts(); };
   const base = `negocios/${business.id}`;
+  const [ver, setVer] = useState(0);
   return (
     <div className="ws">
       <button className="link back" onClick={() => go('negocios')}>← Negócios</button>
@@ -96,7 +97,7 @@ export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) 
         <button className="btn ghost" onClick={onSettings}>Configurar negócio</button>
       </div>
       <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
-      {active === 'visao' && <>{business.modules.includes('contratos') && <PaymentsPanel business={business} clients={clients} contracts={contracts} />}<Visao business={business} go={(t) => go(`${base}/${t}`)} /></>}
+      {active === 'visao' && <><MonthBills business={business} onChanged={() => setVer((v) => v + 1)} /><Visao key={ver} business={business} go={(t) => go(`${base}/${t}`)} /></>}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
       {active === 'clientes' && (sub && (clients || []).find((c) => c.id === sub)
         ? <ClientPage key={sub} business={business} client={clients.find((c) => c.id === sub)} contracts={contracts} lookups={lookups} reload={reload} go={go} base={base} />

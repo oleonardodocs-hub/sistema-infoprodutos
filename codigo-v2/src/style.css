@@ -419,3 +419,9 @@ h2.big { font-size: 22px; margin-bottom: 4px; }
 
 .paychecks { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .paycheck-row { display: flex; align-items: center; gap: 8px; }
+
+.bills { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 0 18px 8px; }
+.bills-col { background: var(--field2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.bills-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.pay-list.flat { padding: 0; margin-top: 6px; }
+@media (max-width: 900px) { .bills { grid-template-columns: 1fr; } }

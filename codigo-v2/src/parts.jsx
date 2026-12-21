@@ -384,3 +384,74 @@ export function useCountUp(value, ms = 1100) {
   return v;
 }
 export function CountMoney({ value }) { return <>{brl(useCountUp(value))}</>; }
+
+/* ---------------- Contas do mês com check (qualquer negócio) ---------------- */
+export function MonthBills({ business, onChanged }) {
+  const [month, setMonth] = useState(today().slice(0, 7));
+  const [rows, setRows] = useState(null);
+  const [add, setAdd] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const load = () => list('transactions', { business_id: business.id }).then((r) => setRows(r.filter((t) => t.due_date.startsWith(month)).sort((a, b) => a.due_date.localeCompare(b.due_date))));
+  useEffect(() => { load(); }, [business.id, month]);
+  const flip = async (t) => {
+    setBusy(t.id);
+    await save('transactions', t.status === 'pago' ? { id: t.id, status: 'previsto', paid_at: null } : { id: t.id, status: 'pago', paid_at: today() });
+    await load(); setBusy(null); onChanged && onChanged();
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    await save('transactions', { business_id: business.id, ...add, amount: Number(add.amount), nature: add.type === 'despesa' ? add.nature : 'variavel', paid_at: add.status === 'pago' ? today() : null });
+    setAdd(null); await load(); onChanged && onChanged();
+  };
+  const col = (type) => {
+    const list_ = (rows || []).filter((t) => t.type === type);
+    const tot = list_.reduce((s, t) => s + Number(t.amount), 0);
+    const ok = list_.filter((t) => t.status === 'pago').reduce((s, t) => s + Number(t.amount), 0);
+    return (
+      <div className="bills-col">
+        <div className="bills-head"><b>{type === 'receita' ? 'A receber' : 'A pagar'}</b><span className="muted small">{brl(ok)} de {brl(tot)}</span></div>
+        <Progress value={ok} target={tot || 1} color={type === 'receita' ? 'var(--green)' : 'var(--amber)'} />
+        {list_.length === 0 ? <p className="muted small" style={{ marginTop: 10 }}>Nada lançado neste mês.</p> : (
+          <ul className="ops pay-list flat">{list_.map((t) => {
+            const paid = t.status === 'pago'; const late = !paid && t.due_date < today();
+            return (
+              <li key={t.id}>
+                <span><b>{t.description}</b>{t.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><small className="muted">{brl(t.amount)}{t.type === 'despesa' && t.nature === 'investimento' ? ' · investimento' : ''}</small></span>
+                <button className={'paycheck ' + (paid ? 'on' : late ? 'late' : '')} disabled={busy === t.id} onClick={() => flip(t)} title={paid ? 'Clique para desfazer' : 'Dar baixa'}>
+                  <i>{paid ? '✓' : ''}</i><span>{busy === t.id ? 'Salvando…' : paid ? `${type === 'receita' ? 'Recebido' : 'Pago'} ${dateBR(t.paid_at).slice(0, 5)}` : late ? `Vencido ${dateBR(t.due_date).slice(0, 5)}` : `Vence ${dateBR(t.due_date).slice(0, 5)}`}</span>
+                </button>
+              </li>
+            );
+          })}</ul>
+        )}
+      </div>
+    );
+  };
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Cobranças e contas do mês</h2>
+        <div className="row-gap">
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" />
+          <button className="btn" onClick={() => setAdd({ type: 'receita', description: '', amount: '', due_date: today(), status: 'previsto', recurrence: 'unica', nature: 'variavel', category: '' })}>+ Lançamento</button>
+        </div>
+      </div>
+      {!rows ? <p className="muted pad">Carregando…</p> : <div className="bills">{col('receita')}{col('despesa')}</div>}
+      <p className="muted small mx pb">Tudo aqui já está no Financeiro, no centro de custo {business.name.trim()}.</p>
+      {add && (
+        <Modal title="Novo lançamento" onClose={() => setAdd(null)}>
+          <form className="form-grid" onSubmit={submit}>
+            <div className="field full"><span>Tipo</span><div className="seg"><button type="button" className={add.type === 'receita' ? 'on' : ''} onClick={() => setAdd({ ...add, type: 'receita' })}>Receita (cobrança)</button><button type="button" className={add.type === 'despesa' ? 'on' : ''} onClick={() => setAdd({ ...add, type: 'despesa' })}>Despesa (conta)</button></div></div>
+            <label className="field"><span>Descrição *</span><input required value={add.description} onChange={(e) => setAdd({ ...add, description: e.target.value })} /></label>
+            <label className="field"><span>Valor (R$) *</span><input required type="number" step="0.01" min="0" value={add.amount} onChange={(e) => setAdd({ ...add, amount: e.target.value })} /></label>
+            <label className="field"><span>Vencimento</span><input type="date" required value={add.due_date} onChange={(e) => setAdd({ ...add, due_date: e.target.value })} /></label>
+            <label className="field"><span>Repete todo mês?</span><select value={add.recurrence} onChange={(e) => setAdd({ ...add, recurrence: e.target.value })}><option value="unica">Não</option><option value="mensal">Sim (fixo)</option></select></label>
+            {add.type === 'despesa' && <label className="field"><span>Natureza do custo</span><select value={add.nature} onChange={(e) => setAdd({ ...add, nature: e.target.value })}>{NATURES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+            <label className="field"><span>Já foi {add.type === 'receita' ? 'recebido' : 'pago'}?</span><select value={add.status} onChange={(e) => setAdd({ ...add, status: e.target.value })}><option value="previsto">Não</option><option value="pago">Sim, hoje</option></select></label>
+            <div className="modal-actions full"><button type="button" className="btn ghost" onClick={() => setAdd(null)}>Cancelar</button><button className="btn">Salvar</button></div>
+          </form>
+        </Modal>
+      )}
+    </section>
+  );
+}
