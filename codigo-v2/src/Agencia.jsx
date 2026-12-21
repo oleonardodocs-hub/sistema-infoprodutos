@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crud, useRows } from './ui.jsx';
 import { save, list } from './db.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger } from './parts.jsx';
-import { ClientsList, ClientPage, Contratos, daysTo } from './Clientes.jsx';
+import { ClientsList, ClientPage, Contratos, daysTo, PaymentsPanel } from './Clientes.jsx';
 import { brl, dateBR, today, COUNTRY_OPTS, countryLabel, monthLabel, monthEnd } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['clientes', 'Clientes'], ['contratos', 'Contratos'], ['mensalidades', 'Mensalidades'], ['onboarding', 'Onboarding'], ['tarefas', 'Tarefas'], ['comercial', 'Comercial'], ['metas', 'Metas'], ['financeiro', 'Financeiro']];
@@ -73,6 +73,7 @@ function Visao({ business, clients, contracts, go }) {
           {metaFat > 0 && <Progress value={fatMes} target={metaFat} color="var(--amber)" />}
         </Kpi>
       </div>
+      <PaymentsPanel business={business} clients={clients} contracts={contracts} />
       <div className="cc-grid three">
         <section className="panel">
           <div className="panel-head"><h2>Contratos vencendo</h2><span className="muted small">próximos 45 dias</span></div>

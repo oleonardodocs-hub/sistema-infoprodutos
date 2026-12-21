@@ -140,6 +140,8 @@ export function ClientsList({ business, clients, contracts, reload, go, base }) 
   const [form, setForm] = useState(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('ativo');
+  const month = today().slice(0, 7);
+  const pay = usePayments(business.id, contracts, month);
   const mrr = (id) => (contracts || []).filter((c) => c.client_id === id && c.status === 'ativo' && c.recurrence === 'mensal').reduce((s, c) => s + Number(c.value), 0);
   const rows = (clients || []).filter((c) => (!st || c.status === st) && (!q || JSON.stringify(c).toLowerCase().includes(q.toLowerCase())));
   return (
@@ -154,7 +156,7 @@ export function ClientsList({ business, clients, contracts, reload, go, base }) 
       </div>
       {!clients ? <p className="muted pad">Carregando…</p> : rows.length === 0 ? <p className="muted pad">Nenhum cliente.</p> : (
         <div className="table-wrap"><table>
-          <thead><tr><th>Cliente</th><th>Cidade / país</th><th>Desde</th><th>Onboarding</th><th className="num">Mensal</th></tr></thead>
+          <thead><tr><th>Cliente</th><th>Cidade / país</th><th>Desde</th><th>Onboarding</th><th className="num">Mensal</th><th>Pagamento do mês</th></tr></thead>
           <tbody>{rows.map((r) => {
             const o = r.onboarding || []; const d = o.filter((x) => x.done).length;
             return (
@@ -164,6 +166,7 @@ export function ClientsList({ business, clients, contracts, reload, go, base }) 
                 <td>{dateBR(r.started_at)}</td>
                 <td>{o.length ? <span className={'pill ' + (d === o.length ? 'ok' : 'warn')}>{d}/{o.length}</span> : <span className="muted">—</span>}</td>
                 <td className="num">{brl(mrr(r.id))}</td>
+                <td><PayCheck st={pay.state(r.id)} onToggle={(p) => pay.toggle(r, p)} /></td>
               </tr>
             );
           })}</tbody>
@@ -189,6 +192,7 @@ export function ClientPage({ business, client, contracts, lookups, reload, go, b
   const done = onb.filter((x) => x.done).length;
   const mrr = (contracts || []).filter((k) => k.client_id === c.id && k.status === 'ativo' && k.recurrence === 'mensal').reduce((s, k) => s + Number(k.value), 0);
   const template = business.settings?.onboarding || [];
+  const pay = usePayments(business.id, contracts, today().slice(0, 7));
   const a = c.address || {};
   const addr = [[a.rua, a.numero].filter(Boolean).join(', '), a.complemento, a.bairro, [a.cidade, a.uf].filter(Boolean).join(' / '), a.cep].filter(Boolean).join(' · ');
   const href = (v) => (!v ? '' : /^https?:\/\//.test(v) ? v : v.startsWith('@') ? `https://instagram.com/${v.slice(1)}` : `https://${v}`);
@@ -206,6 +210,7 @@ export function ClientPage({ business, client, contracts, lookups, reload, go, b
           <div><span>Cliente desde</span><b>{dateBR(c.started_at) || '—'}</b></div>
           <div><span>Mensal</span><b>{brl(mrr)}</b></div>
           <div><span>Status</span><b className={c.status === 'ativo' ? 'pos' : ''}>{c.status === 'ativo' ? 'Ativo' : 'Inativo'}</b></div>
+          {pay.state(c.id) && <div><span>Pagamento do mês</span><PayCheck st={pay.state(c.id)} onToggle={(p) => pay.toggle(c, p)} /></div>}
           <div className="row-gap"><button className="btn ghost" onClick={() => setEdit(true)}>Editar</button><button className="btn danger" onClick={() => setDel(true)}>Excluir</button></div>
         </div>
       </div>
@@ -336,6 +341,74 @@ function Acessos({ business, client }) {
             <div className="modal-actions full"><button type="button" className="btn ghost" onClick={() => setEdit(null)}>Cancelar</button><button className="btn">Salvar</button></div>
           </form>
         </Modal>
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Check de pagamento do mês ---------------- */
+const dueOf = (month, day) => { const [y, m] = month.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${month}-${String(Math.min(day || 10, last)).padStart(2, '0')}`; };
+
+export function usePayments(businessId, contracts, month) {
+  const [txs, setTxs] = useState(null);
+  const reload = () => list('transactions', { business_id: businessId }).then(setTxs);
+  useEffect(() => { reload(); }, [businessId]);
+  const monthly = (clientId) => (contracts || []).filter((c) => c.client_id === clientId && c.status === 'ativo' && c.recurrence === 'mensal');
+  const charge = (c) => (txs || []).find((t) => t.type === 'receita' && t.contract_id === c.id && t.due_date.startsWith(month));
+  const state = (clientId) => {
+    const cs = monthly(clientId);
+    if (!cs.length) return null;
+    const paid = cs.filter((c) => charge(c)?.status === 'pago').length;
+    const value = cs.reduce((s, c) => s + Number(c.value), 0);
+    const due = cs.map((c) => charge(c)?.due_date).filter(Boolean).sort()[0] || dueOf(month, Math.min(...cs.map((c) => c.due_day || 10)));
+    return { status: paid === cs.length ? 'pago' : paid ? 'parcial' : 'aberto', value, due, paidAt: cs.map((c) => charge(c)?.paid_at).find(Boolean) };
+  };
+  const toggle = async (client, pay) => {
+    for (const c of monthly(client.id)) {
+      const t = charge(c);
+      if (pay) {
+        if (t) { if (t.status !== 'pago') await save('transactions', { id: t.id, status: 'pago', paid_at: today() }); }
+        else await save('transactions', { business_id: businessId, type: 'receita', category: 'Mensalidade', description: `Mensalidade · ${client.name}`, amount: c.value, due_date: dueOf(month, c.due_day), status: 'pago', paid_at: today(), recurrence: 'unica', client_id: client.id, contract_id: c.id });
+      } else if (t) await save('transactions', { id: t.id, status: 'previsto', paid_at: null });
+    }
+    await reload();
+  };
+  return { state, toggle, ready: !!txs };
+}
+
+export function PayCheck({ st, onToggle, compact }) {
+  const [busy, setBusy] = useState(false);
+  if (!st) return <span className="muted small">Sem contrato mensal</span>;
+  const paid = st.status === 'pago';
+  const late = !paid && st.due < today();
+  return (
+    <button className={'paycheck ' + (paid ? 'on' : late ? 'late' : '')} disabled={busy}
+      onClick={async (e) => { e.stopPropagation(); setBusy(true); await onToggle(!paid); setBusy(false); }}
+      title={paid ? 'Clique para desfazer' : 'Marcar como pago'}>
+      <i>{paid ? '✓' : ''}</i>
+      <span>{busy ? 'Salvando…' : paid ? `Pago ${dateBR(st.paidAt).slice(0, 5)}` : late ? `Vencido ${dateBR(st.due).slice(0, 5)}` : compact ? 'Pagar' : `Vence ${dateBR(st.due).slice(0, 5)}`}</span>
+    </button>
+  );
+}
+
+export function PaymentsPanel({ business, clients, contracts }) {
+  const [month, setMonth] = useState(today().slice(0, 7));
+  const pay = usePayments(business.id, contracts, month);
+  const rows = (clients || []).filter((c) => c.status === 'ativo').map((c) => ({ c, st: pay.state(c.id) })).filter((x) => x.st)
+    .sort((a, b) => (a.st.status === 'pago') - (b.st.status === 'pago') || a.st.due.localeCompare(b.st.due));
+  const total = rows.reduce((s, x) => s + x.st.value, 0);
+  const got = rows.filter((x) => x.st.status === 'pago').reduce((s, x) => s + x.st.value, 0);
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Pagamentos do mês</h2>
+        <div className="row-gap"><span className="muted small">{brl(got)} de {brl(total)}</span><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" /></div>
+      </div>
+      {total > 0 && <div className="mx"><Progress value={got} target={total} color="var(--green)" /></div>}
+      {!pay.ready ? <p className="muted pad">Carregando…</p> : rows.length === 0 ? <p className="muted pad">Nenhum cliente com contrato mensal ativo.</p> : (
+        <ul className="ops pay-list">{rows.map(({ c, st }) => (
+          <li key={c.id}><span><b>{c.name}</b><br /><small className="muted">{brl(st.value)}</small></span><PayCheck st={st} onToggle={(p) => pay.toggle(c, p)} /></li>
+        ))}</ul>
       )}
     </section>
   );

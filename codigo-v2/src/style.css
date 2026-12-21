@@ -408,3 +408,11 @@ h2.big { font-size: 22px; margin-bottom: 4px; }
 [data-theme='light'] .btn.danger { background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; }
 
 .cep-msg { align-self: end; margin: 0 0 10px; }
+
+.paycheck { display: inline-flex; align-items: center; gap: 8px; background: var(--field2); border: 1px solid var(--line2); border-radius: 20px; padding: 4px 12px 4px 4px; cursor: pointer; color: var(--mut); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.paycheck i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line2); display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; font-weight: 700; }
+.paycheck:hover i { border-color: var(--green); }
+.paycheck.on { background: color-mix(in srgb, var(--green) 14%, transparent); border-color: color-mix(in srgb, var(--green) 45%, transparent); color: var(--green); }
+.paycheck.on i { background: var(--green); border-color: var(--green); color: #fff; }
+.paycheck.late { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.pay-list li { align-items: center; }
