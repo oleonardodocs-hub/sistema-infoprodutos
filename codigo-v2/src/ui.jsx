@@ -30,7 +30,7 @@ export function Field({ f, value, onChange, options }) {
     const opts = options || f.options || [];
     input = (
       <select {...common}>
-        {!f.required && <option value="">—</option>}
+        {!f.required ? <option value="">—</option> : <option value="" disabled>Selecione…</option>}
         {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     );

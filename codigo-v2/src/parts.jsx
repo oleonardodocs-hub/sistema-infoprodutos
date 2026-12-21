@@ -74,8 +74,8 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
   const bName = (id) => businesses.find((b) => b.id === id);
 
   const fields = [
-    !businessId && { key: 'business_id', label: 'Negócio (centro de custo)', type: 'select', required: true, lookup: 'businesses' },
-    { key: 'type', label: 'Tipo', type: 'select', required: true, options: [['receita', 'Receita'], ['despesa', 'Despesa']] },
+    !businessId && { key: 'business_id', label: 'Negócio (centro de custo)', type: 'select', required: true, lookup: 'businesses', full: true },
+    { key: 'type', label: 'Tipo', type: 'select', required: true, options: [['receita', 'Receita'], ['despesa', 'Despesa']], onSet: (v) => (v === 'despesa' ? { client_id: '' } : {}) },
     { key: 'description', label: 'Descrição', required: true },
     { key: 'amount', label: 'Valor (R$)', type: 'money', required: true },
     { key: 'nature', label: 'Natureza do custo', type: 'select', required: true, options: NATURES, show: (r) => r.type === 'despesa' },
@@ -85,7 +85,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
     { key: 'paid_at', label: 'Data do pagamento', type: 'date', show: (r) => r.status === 'pago' },
     { key: 'recurrence', label: 'Repete todo mês?', type: 'select', required: true, options: [['unica', 'Não'], ['mensal', 'Sim (fixo)']] },
     { key: 'notes', label: 'Observação', type: 'textarea', full: true },
-    { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients', show: (r) => lookups.clients.length && (!r.business_id || clients.some((c) => c.business_id === r.business_id)) },
+    { key: 'client_id', label: 'Cliente (opcional)', type: 'select', lookup: 'clients', show: (r) => r.type === 'receita' && lookups.clients.length && (!r.business_id || clients.some((c) => c.business_id === r.business_id)), onSet: undefined },
   ].filter(Boolean);
   const columns = [
     { key: 'due_date', label: 'Vencimento', type: 'date' },
@@ -133,7 +133,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
       {msg && <p className="note">{msg}</p>}
       <Crud key={ver} item="lançamento" table="transactions" title={title} businessId={businessId} fields={fields} columns={columns} lookups={lookups}
         onChanged={() => setVer((v) => v + 1)}
-        defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '' }} filterRows={filterRows}
+        defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '', business_id: businessId || f.biz || '' }} filterRows={filterRows}
         rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { const x = await ask({ type: r.type, title: r.description, amount: r.amount, due: r.due_date, notes: r.notes }); if (!x) return; await save('transactions', { id: r.id, status: 'pago', paid_at: x.paid_at, notes: x.notes || null }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}
         toolbar={<>
           <input type="month" value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} aria-label="Mês" />
