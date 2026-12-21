@@ -129,7 +129,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan√
         </div>
       )}
       {msg && <p className="note">{msg}</p>}
-      <Crud key={ver} table="transactions" title={title} businessId={businessId} fields={fields} columns={columns} lookups={lookups}
+      <Crud key={ver} item="lan√ßamento" table="transactions" title={title} businessId={businessId} fields={fields} columns={columns} lookups={lookups}
         onChanged={() => setVer((v) => v + 1)}
         defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '' }} filterRows={filterRows}
         rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { await save('transactions', { id: r.id, status: 'pago', paid_at: today() }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}

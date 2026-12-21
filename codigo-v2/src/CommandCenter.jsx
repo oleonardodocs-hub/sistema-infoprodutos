@@ -7,7 +7,7 @@ import WorldMap from './WorldMap.jsx';
 
 export const bizRoute = (b) => (b.kind === 'agencia' ? 'agencia' : b.kind === 'infoproduto' ? 'infoproduto' : `negocios/${b.id}`);
 
-export default function CommandCenter({ businesses, go, onNew }) {
+export default function CommandCenter({ businesses, go, onNew, theme }) {
   const [tab, setTab] = useState('geral');
   const [period, setPeriod] = useState('mes');
   const [data, setData] = useState(null);
@@ -84,7 +84,7 @@ export default function CommandCenter({ businesses, go, onNew }) {
       {!m ? <p className="muted">Carregando…</p> : (
         <>
           <section className="hero">
-            <WorldMap points={points} />
+            <WorldMap points={points} theme={theme} />
             <div className="hero-left glass">
               <p className="eyebrow">{sel ? sel.name : 'Visão geral'}</p>
               <span className="hero-label">Faturamento · {dateBR(from).slice(0, 5)} a {dateBR(to).slice(0, 5)}</span>

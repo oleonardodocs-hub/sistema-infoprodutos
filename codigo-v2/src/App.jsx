@@ -147,6 +147,8 @@ export default function App() {
   const [form, setForm] = useState(null);
   const [menu, setMenu] = useState(false);
   const [route, go] = useHash();
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('tema') || 'dark'; } catch { return 'dark'; } });
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('tema', theme); } catch {} }, [theme]);
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session));
@@ -182,7 +184,7 @@ export default function App() {
   else if (seg === 'negocios' && negocio) page = <NegocioPage key={negocio.id} business={negocio} tab={b} go={go} businesses={businesses} onSettings={() => setForm(negocio)} />;
   else if (seg === 'negocios') page = <NegociosList businesses={businesses} go={go} onNew={() => setForm({ kind: 'outros' })} />;
   else if (seg === 'config') page = <Settings email={session.user.email} />;
-  else page = <CommandCenter businesses={businesses} go={go} onNew={() => setForm({ kind: 'outros' })} />;
+  else page = <CommandCenter businesses={businesses} go={go} theme={theme} onNew={() => setForm({ kind: 'outros' })} />;
 
   return (
     <div className="app">
@@ -202,6 +204,7 @@ export default function App() {
           <NavLink to="config" on={seg === 'config'}><span className="ic">⚙</span>Configurações</NavLink>
           <a href="../" target="_blank" rel="noreferrer"><span className="ic">↗</span>Sistema atual</a>
         </nav>
+        <button className="theme-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀ Tema claro' : '☾ Tema escuro'}</button>
       </aside>
       <main className="main">{page}</main>
       {form && <BusinessForm initial={form} onClose={() => setForm(null)}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { list, save, remove } from './db.js';
 import { brl, dateBR } from './config.js';
 
@@ -8,7 +9,7 @@ export function Modal({ title, onClose, children, wide }) {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={'modal' + (wide ? ' wide' : '')}>
         <div className="modal-head">
@@ -17,7 +18,8 @@ export function Modal({ title, onClose, children, wide }) {
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -78,7 +80,7 @@ export function formatCell(c, r, lookups) {
 }
 
 // Tela genérica de cadastro (lista + formulário)
-export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel }) {
+export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel, item }) {
   const [rows, reload, err] = useRows(table, businessId);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
@@ -139,7 +141,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
       )}
 
       {edit && (
-        <Modal title={(edit.id ? 'Editar ' : 'Novo ') + title.toLowerCase()} onClose={() => setEdit(null)}>
+        <Modal title={(edit.id ? 'Editar ' : 'Novo ') + (item || 'registro')} onClose={() => setEdit(null)}>
           <form onSubmit={submit} className="form-grid">
             {fields.filter((f) => !f.show || f.show(edit)).map((f) => (
               <Field key={f.key} f={f} value={edit[f.key]} options={f.lookup ? lookups[f.lookup] : undefined}

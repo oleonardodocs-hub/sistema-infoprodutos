@@ -7,7 +7,8 @@ const COLORS = { venda: [34, 211, 238], cliente: [52, 211, 153], hub: [96, 165, 
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 // points: [{ country, n, kind: 'venda' | 'cliente', label }]
-export default function WorldMap({ points = [] }) {
+export default function WorldMap({ points = [], theme = 'dark' }) {
+  const light = theme === 'light';
   const wrap = useRef(null);
   const canvas = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -51,7 +52,7 @@ export default function WorldMap({ points = [] }) {
     const hex = (x, y, rr) => { b.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; b.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a)); } b.closePath(); };
     for (const [lon, lat] of LAND.dots) {
       const [x, y] = proj(lon, lat, w, h);
-      let col = [38, 78, 150], alpha = 0.42 + 0.18 * Math.sin(lon * 0.37 + lat * 0.21);
+      let col = light ? [120, 150, 205] : [38, 78, 150], alpha = (light ? 0.5 : 0.42) + 0.18 * Math.sin(lon * 0.37 + lat * 0.21);
       for (const p of places) {
         const d = Math.hypot(lon - p.lon, (lat - p.lat) * 1.2);
         if (d < 9) { const k = 1 - d / 9; col = col.map((c, i) => Math.round(c + (COLORS[p.kind][i] - c) * k * 0.85)); alpha = Math.max(alpha, 0.5 + 0.45 * k); }
@@ -79,11 +80,13 @@ export default function WorldMap({ points = [] }) {
       ctx.drawImage(base, 0, 0, w, h);
 
       // varredura tipo radar
-      const sx = ((now / 9000) % 1) * (w + 300) - 150;
-      const g = ctx.createLinearGradient(sx - 150, 0, sx + 10, 0);
-      g.addColorStop(0, 'rgba(34,211,238,0)'); g.addColorStop(1, 'rgba(34,211,238,0.05)');
-      ctx.fillStyle = g; ctx.fillRect(sx - 150, 0, 160, h);
-      ctx.fillStyle = 'rgba(34,211,238,0.18)'; ctx.fillRect(sx + 9, 0, 1, h);
+      const sx = ((now / 9000) % 1) * (w + 600) - 300;
+      const g = ctx.createLinearGradient(sx - 260, 0, sx, 0);
+      g.addColorStop(0, 'rgba(34,211,238,0)'); g.addColorStop(1, light ? 'rgba(8,145,178,0.05)' : 'rgba(34,211,238,0.045)');
+      ctx.fillStyle = g; ctx.fillRect(sx - 260, 0, 260, h);
+      const gl = ctx.createLinearGradient(0, 0, 0, h);
+      gl.addColorStop(0, 'rgba(34,211,238,0)'); gl.addColorStop(0.5, light ? 'rgba(8,145,178,0.18)' : 'rgba(34,211,238,0.14)'); gl.addColorStop(1, 'rgba(34,211,238,0)');
+      ctx.fillStyle = gl; ctx.fillRect(sx, 0, 1, h);
 
       for (const a of arcs) {
         // trilho
@@ -114,14 +117,14 @@ export default function WorldMap({ points = [] }) {
         ctx.strokeStyle = rgba(COLORS.hub, 0.8 * (1 - pt)); ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(hub[0], hub[1], 5 + pt * 22, 0, Math.PI * 2); ctx.stroke();
       }
-      ctx.fillStyle = '#fff'; ctx.shadowColor = rgba(COLORS.hub, 1); ctx.shadowBlur = 16;
+      ctx.fillStyle = light ? '#1683e0' : '#fff'; ctx.shadowColor = rgba(COLORS.hub, 1); ctx.shadowBlur = 16;
       ctx.beginPath(); ctx.arc(hub[0], hub[1], 4, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
 
       if (!reduce) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [size, places]);
+  }, [size, places, light]);
 
   // Cards presos aos países (evita sobreposição simples)
   const cards = useMemo(() => {

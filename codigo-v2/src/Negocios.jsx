@@ -98,7 +98,7 @@ export function NegocioPage({ business, tab, go, onSettings, businesses }) {
       <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
       {active === 'visao' && <Visao business={business} go={(t) => go(`${base}/${t}`)} />}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
-      {active === 'clientes' && <Crud table="clients" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
+      {active === 'clientes' && <Crud table="clients" item="cliente" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
         defaults={{ status: 'ativo', country: 'Brazil', started_at: today() }} newLabel="+ Cliente"
         columns={[{ key: 'name', label: 'Cliente', render: (r) => <><b>{r.name}</b><br /><span className="muted small">{r.contact}</span></> }, { key: 'country', label: 'País', render: (r) => countryLabel(r.country) }, { key: 'phone', label: 'Telefone' }, { key: 'started_at', label: 'Desde', type: 'date' }, { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : '')}>{r.status === 'ativo' ? 'Ativo' : 'Inativo'}</span> }]} />}
       {active === 'contratos' && <Contratos business={business} lookups={lookups} reload={reload} />}
@@ -169,7 +169,7 @@ function Visao({ business, go }) {
 
 function Ativos({ business, lookups, reload }) {
   const ST = [['estoque', 'Em estoque'], ['ativo', 'Instalado'], ['manutencao', 'Manutenção'], ['retirado', 'Retirado']];
-  return <Crud table="assets" title="Ativos" businessId={business.id} lookups={lookups} onChanged={reload} defaults={{ status: 'ativo' }} newLabel="+ Ativo"
+  return <Crud table="assets" item="ativo" title="Ativos" businessId={business.id} lookups={lookups} onChanged={reload} defaults={{ status: 'ativo' }} newLabel="+ Ativo"
     fields={[
       { key: 'name', label: 'Identificação (ex.: Totem 01)', required: true }, { key: 'serial', label: 'Nº de série' },
       { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients' }, { key: 'contract_id', label: 'Contrato', type: 'select', lookup: 'contracts' },

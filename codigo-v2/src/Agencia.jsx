@@ -59,7 +59,7 @@ export default function Agencia({ business, tab, sub, go, onSettings, businesses
       {active === 'visao' && <Visao business={business} clients={clients} contracts={contracts} go={go} />}
       {active === 'clientes' && (openClient
         ? <ClientPage business={business} client={openClient} contracts={contracts} lookups={lookups} reload={reload} go={go} />
-        : <Crud table="clients" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
+        : <Crud table="clients" item="cliente" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
           defaults={{ status: 'ativo', country: 'Brazil', started_at: today() }} newLabel="+ Cliente"
           beforeSave={(r) => (r.id ? r : { ...r, onboarding: (settings.onboarding || []).map((t) => ({ t, done: false })) })}
           onRowClick={(r) => go(`agencia/clientes/${r.id}`)}
@@ -87,7 +87,7 @@ export function Contratos({ business, lookups, reload, clientId }) {
   return (
     <>
       {!clientId && settings.contract_template && <p className="note">Modelo de contrato: <a href={settings.contract_template} target="_blank" rel="noreferrer">abrir modelo</a></p>}
-      <Crud table="contracts" title="Contratos" businessId={business.id} fields={contractFields(settings)} lookups={lookups} onChanged={reload}
+      <Crud table="contracts" item="contrato" title="Contratos" businessId={business.id} fields={contractFields(settings)} lookups={lookups} onChanged={reload}
         defaults={{ recurrence: 'mensal', status: 'ativo', due_day: 10, start_date: today(), months: 12, end_date: endFrom(today(), 12), client_id: clientId || '' }}
         filterRows={clientId ? (rows) => rows.filter((r) => r.client_id === clientId) : undefined}
         columns={[
