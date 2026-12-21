@@ -406,3 +406,5 @@ h2.big { font-size: 22px; margin-bottom: 4px; }
 [data-theme='light'] .btn.ghost { background: #fff; border: 1px solid var(--line2); color: var(--ink); }
 [data-theme='light'] .btn.ghost:hover { background: #f8fafc; filter: none; }
 [data-theme='light'] .btn.danger { background: #fff1f2; border: 1px solid #fecdd3; color: #be123c; }
+
+.cep-msg { align-self: end; margin: 0 0 10px; }

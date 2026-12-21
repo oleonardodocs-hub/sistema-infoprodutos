@@ -63,6 +63,20 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (f, v) => setC((s) => ({ ...s, [f]: v }));
   const setA = (f, v) => setC((s) => ({ ...s, address: { ...(s.address || {}), [f]: v } }));
+  const [cepMsg, setCepMsg] = useState('');
+  const onCep = async (v) => {
+    const d = v.replace(/\D/g, '').slice(0, 8);
+    setA('cep', d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d);
+    if (d.length !== 8) { setCepMsg(''); return; }
+    setCepMsg('Buscando endereço…');
+    try {
+      const r = await fetch(`https://viacep.com.br/ws/${d}/json/`);
+      const j = await r.json();
+      if (j.erro) { setCepMsg('CEP não encontrado. Preencha manualmente.'); return; }
+      setC((s) => ({ ...s, country: 'Brazil', address: { ...(s.address || {}), cep: `${d.slice(0, 5)}-${d.slice(5)}`, rua: j.logradouro || s.address?.rua || '', bairro: j.bairro || s.address?.bairro || '', cidade: j.localidade || '', uf: j.uf || '' } }));
+      setCepMsg('Endereço preenchido. Falta só o número.');
+    } catch { setCepMsg('Não foi possível buscar o CEP agora. Preencha manualmente.'); }
+  };
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
@@ -90,7 +104,9 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
         <label className="field"><span>Status</span><select value={c.status} onChange={(e) => set('status', e.target.value)}><option value="ativo">Ativo</option><option value="inativo">Inativo</option></select></label>
 
         <h4 className="form-sec full">Endereço</h4>
-        {ADDR.map(([f, l, full]) => <label key={f} className={'field' + (full ? ' full' : '')}><span>{l}</span><input value={c.address?.[f] ?? ''} onChange={(e) => setA(f, e.target.value)} /></label>)}
+        <label className="field"><span>CEP</span><input inputMode="numeric" placeholder="00000-000" value={c.address?.cep ?? ''} onChange={(e) => onCep(e.target.value)} /></label>
+        <p className={'muted small cep-msg' + (cepMsg.startsWith('Endereço') ? ' pos' : '')}>{cepMsg || 'Digite o CEP para preencher o endereço automaticamente.'}</p>
+        {ADDR.filter(([f]) => f !== 'cep').map(([f, l, full]) => <label key={f} className={'field' + (full ? ' full' : '')}><span>{l}</span><input value={c.address?.[f] ?? ''} onChange={(e) => setA(f, e.target.value)} /></label>)}
 
         {isNew && (
           <>
