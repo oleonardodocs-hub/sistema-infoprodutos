@@ -479,3 +479,10 @@ tr.sel td { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .donut li i { width: 10px; height: 10px; border-radius: 3px; flex: none; } .donut li span { flex: 1; color: var(--mut); }
 @media (max-width: 1200px) { .fin-row3 { grid-template-columns: 1fr 1fr; } .fin-kpis { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 760px) { .fin-row3 { grid-template-columns: 1fr; } .fin-hero-num { font-size: 30px; } .donut { flex-direction: column; } }
+
+.month-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.month-nav button { background: var(--field2); border: 1px solid var(--line2); color: var(--ink); border-radius: 9px; height: 36px; min-width: 36px; padding: 0 10px; font-size: 18px; line-height: 1; cursor: pointer; }
+.month-nav button:hover { border-color: var(--blue); }
+.month-nav button.today { font-size: 12.5px; font-weight: 600; color: var(--cyan); }
+.month-nav input { height: 36px; }
+.month-name { margin-left: 8px; font-weight: 600; font-size: 15px; }

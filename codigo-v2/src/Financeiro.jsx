@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AreaChart, Sparkline, Gauge, Donut, BarPairs, Delta } from './charts.jsx';
 import { transactionsBetween, utmifyBetween, save, list } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
-import { Kpi, Tabs, Ledger, Bars, Legend, usePayDialog } from './parts.jsx';
+import { Kpi, Tabs, Ledger, Bars, Legend, usePayDialog, MonthNav } from './parts.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['receber', 'Contas a receber'], ['pagar', 'Contas a pagar'], ['extrato', 'Extrato'], ['projecao', 'Projeção'], ['dre', 'DRE']];
@@ -39,18 +39,20 @@ const RANGES = [['1M', 1], ['3M', 3], ['6M', 6], ['12M', 12]];
 const METRICS = [['lucro', 'Lucro'], ['receita', 'Faturamento'], ['custo', 'Custos']];
 
 function Visao({ businesses, go }) {
-  const cur = today().slice(0, 7);
+  const realCur = today().slice(0, 7);
+  const [cur, setCur] = useState(realCur);
+  const future = cur > realCur;
   const [range, setRange] = useState('6M');
   const [metric, setMetric] = useState('lucro');
   const months24 = useMemo(() => Array.from({ length: 24 }, (_, i) => addMonths(cur, i - 23)), [cur]);
   const from = `${months24[0]}-01`;
   const ahead = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10);
-  const to = ahead > monthEnd(cur) ? ahead : monthEnd(cur);
+  const to = [ahead, monthEnd(cur), monthEnd(realCur)].sort().pop();
   const [d, reload] = useData(businesses, from, to);
   const [dlg, ask] = usePayDialog();
   if (!d) return <p className="muted">Carregando…</p>;
 
-  const paid = d.txs.filter((t) => t.status === 'pago');
+  const paid = d.txs.filter((t) => t.status === 'pago' || t.due_date.slice(0, 7) > realCur);
   const monthSum = (m, bid) => {
     const s = summarize(businesses, paid.filter((t) => t.due_date.startsWith(m)), d.utm.filter((u) => u.date.startsWith(m)));
     return bid ? s.by[bid] : s.total;
@@ -61,13 +63,13 @@ function Visao({ businesses, go }) {
   // No 1M, compara com o mês anterior até o mesmo dia (comparação justa)
   const dayN = today().slice(8);
   const prevPartial = (() => { const pm = months24[22]; const lim = `${pm}-${dayN}`; return summarize(businesses, paid.filter((t) => t.due_date.startsWith(pm) && t.due_date <= lim), d.utm.filter((u) => u.date.startsWith(pm) && u.date <= lim)).total; })();
-  const agg = (ms, k) => (n === 1 && ms.length === 1 && ms[0] === months24[22] ? prevPartial[k] : ms.reduce((s, m) => s + per[m][k], 0));
+  const agg = (ms, k) => (n === 1 && cur === realCur && ms.length === 1 && ms[0] === months24[22] ? prevPartial[k] : ms.reduce((s, m) => s + per[m][k], 0));
   const val = (k, ms) => k === 'margem' ? (agg(ms, 'receita') ? agg(ms, 'lucro') / agg(ms, 'receita') : 0) : agg(ms, k);
 
   // dados do gráfico principal
   let chart;
   if (n === 1) {
-    const days = Number(today().slice(8));
+    const days = cur === realCur ? Number(today().slice(8)) : Number(monthEnd(cur).slice(8));
     let acc = 0;
     chart = Array.from({ length: days }, (_, i) => {
       const day = `${cur}-${String(i + 1).padStart(2, '0')}`;
@@ -86,7 +88,7 @@ function Visao({ businesses, go }) {
   const mTx = d.txs.filter((t) => t.due_date.startsWith(cur));
   const recPrev = mTx.filter((t) => t.type === 'receita').reduce((s, t) => s + Number(t.amount), 0);
   const recOk = mTx.filter((t) => t.type === 'receita' && t.status === 'pago').reduce((s, t) => s + Number(t.amount), 0);
-  const vencidos = d.txs.filter((t) => t.status === 'previsto' && t.due_date < today());
+  const vencidos = d.txs.filter((t) => t.status === 'previsto' && t.due_date < today() && t.due_date.startsWith(cur));
 
   // composição de custos no período
   const comp = (k) => curM.reduce((s, m) => s + per[m][k], 0);
@@ -100,7 +102,7 @@ function Visao({ businesses, go }) {
   const custoTotal = parts.reduce((s, p) => s + p.value, 0);
 
   const biz = (id) => businesses.find((b) => b.id === id);
-  const open = (type) => d.txs.filter((x) => x.type === type && x.status === 'previsto' && x.due_date <= ahead).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
+  const open = (type) => d.txs.filter((x) => x.type === type && x.status === 'previsto' && (cur === realCur ? x.due_date <= ahead : x.due_date.startsWith(cur))).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
   const pay = async (x) => { const r = await ask({ type: x.type, title: x.description, amount: x.amount, due: x.due_date, notes: x.notes }); if (!r) return; await save('transactions', { id: x.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null }); reload(); };
   const List = ({ rows, type }) => rows.length === 0 ? <p className="muted pad">Nada em aberto.</p> : (
     <ul className="due-list">{rows.map((x) => (
@@ -120,13 +122,14 @@ function Visao({ businesses, go }) {
   return (
     <div className="fin">
       {dlg}
+      <div className="toolbar-line"><MonthNav value={cur} onChange={setCur} /></div>
       <section className="panel fin-hero">
         <div className="fin-hero-top">
           <div>
             <div className="seg small">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
-            <span className="fin-hero-label">{METRICS.find(([k]) => k === metric)[1]} · {n === 1 ? monthLabel(cur) : `últimos ${n} meses`}</span>
+            <span className="fin-hero-label">{METRICS.find(([k]) => k === metric)[1]}{future ? ' previsto' : ''} · {n === 1 ? monthLabel(cur) : `${n} meses até ${monthLabel(cur).toLowerCase()}`}</span>
             <strong className={'fin-hero-num ' + (metric === 'lucro' && heroCur < 0 ? 'neg' : '')}>{brl(heroCur)}</strong>
-            <span className="fin-hero-sub"><Delta cur={heroCur} prev={heroPrev} invert={metric === 'custo'} /> <span className="muted">vs {n === 1 ? `mesmo período de ${monthLabel(months24[22]).split(' ')[0].toLowerCase()}` : `${n} meses anteriores`}</span></span>
+            <span className="fin-hero-sub"><Delta cur={heroCur} prev={heroPrev} invert={metric === 'custo'} /> <span className="muted">vs {n === 1 ? (cur === realCur ? `mesmo período de ${monthLabel(months24[22]).split(' ')[0].toLowerCase()}` : monthLabel(months24[22]).toLowerCase()) : `${n} meses anteriores`}</span></span>
           </div>
           <div className="range">{RANGES.map(([k]) => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{k}</button>)}</div>
         </div>
@@ -158,7 +161,7 @@ function Visao({ businesses, go }) {
           <div className="mx pb">{custoTotal > 0 ? <Donut parts={parts} center={brlShort(custoTotal)} sub="em saídas" /> : <p className="muted">Sem saídas no período.</p>}</div>
         </section>
         <section className="panel">
-          <div className="panel-head"><h2>Saúde do mês</h2>{vencidos.length > 0 && <span className="pill neg">{vencidos.length} vencido(s)</span>}</div>
+          <div className="panel-head"><h2>Saúde de {monthLabel(cur).split(' ')[0].toLowerCase()}</h2>{vencidos.length > 0 && <span className="pill neg">{vencidos.length} vencido(s)</span>}</div>
           <div className="mx pb"><Gauge value={recPrev ? recOk / recPrev : 0} label="do previsto já recebido" sub={`${brl(recOk)} de ${brl(recPrev)}`} /></div>
         </section>
       </div>
@@ -186,8 +189,8 @@ function Visao({ businesses, go }) {
       </section>
 
       <div className="cc-grid two eq">
-        <section className="panel"><div className="panel-head"><h2>A receber</h2><button className="link" onClick={() => go('financeiro/receber')}>Ver todas</button></div><List rows={open('receita')} type="receita" /></section>
-        <section className="panel"><div className="panel-head"><h2>A pagar</h2><button className="link" onClick={() => go('financeiro/pagar')}>Ver todas</button></div><List rows={open('despesa')} type="despesa" /></section>
+        <section className="panel"><div className="panel-head"><h2>A receber{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/receber')}>Ver todas</button></div><List rows={open('receita')} type="receita" /></section>
+        <section className="panel"><div className="panel-head"><h2>A pagar{cur !== realCur ? ` · ${monthLabel(cur).split(' ')[0].toLowerCase()}` : ''}</h2><button className="link" onClick={() => go('financeiro/pagar')}>Ver todas</button></div><List rows={open('despesa')} type="despesa" /></section>
       </div>
     </div>
   );

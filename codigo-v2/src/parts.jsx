@@ -496,3 +496,16 @@ export function usePayDialog() {
   );
   return [el, ask];
 }
+
+export function MonthNav({ value, onChange }) {
+  const cur = today().slice(0, 7);
+  return (
+    <div className="month-nav">
+      <button onClick={() => onChange(addMonths(value, -1))} aria-label="Mês anterior">‹</button>
+      <input type="month" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} aria-label="Mês" />
+      <button onClick={() => onChange(addMonths(value, 1))} aria-label="Próximo mês">›</button>
+      {value !== cur && <button className="today" onClick={() => onChange(cur)}>Mês atual</button>}
+      <span className="month-name">{monthLabel(value)}{value > cur ? ' · previsto' : ''}</span>
+    </div>
+  );
+}
