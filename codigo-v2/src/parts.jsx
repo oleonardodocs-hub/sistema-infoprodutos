@@ -372,3 +372,15 @@ export function Mensalidades({ businessId, contracts, clients }) {
     </section>
   );
 }
+
+export function useCountUp(value, ms = 1100) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    let raf; const start = performance.now(); const from = 0;
+    const step = (now) => { const k = Math.min(1, (now - start) / ms); setV(from + (value - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return v;
+}
+export function CountMoney({ value }) { return <>{brl(useCountUp(value))}</>; }

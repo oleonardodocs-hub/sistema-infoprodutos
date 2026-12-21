@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { list, transactionsBetween, utmifyBetween, utmifyCountries, save } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
-import { Kpi, Bars, Legend } from './parts.jsx';
+import { Kpi, Bars, Legend, CountMoney, useCountUp } from './parts.jsx';
 import { PERIODS, periodRange, lastMonths, brl, brlShort, pct, dateBR, today, countryLabel } from './config.js';
-import Globe from './Globe.jsx';
+import WorldMap from './WorldMap.jsx';
 
 export const bizRoute = (b) => (b.kind === 'agencia' ? 'agencia' : b.kind === 'infoproduto' ? 'infoproduto' : `negocios/${b.id}`);
 
@@ -13,6 +13,7 @@ export default function CommandCenter({ businesses, go, onNew }) {
   const [data, setData] = useState(null);
   const [clients, setClients] = useState([]);
   const [tick, setTick] = useState(0);
+  const [feedIdx, setFeedIdx] = useState(0);
   const t0 = today();
   const [from, to] = periodRange(period);
   const months = useMemo(() => lastMonths(6), []);
@@ -28,6 +29,7 @@ export default function CommandCenter({ businesses, go, onNew }) {
       .catch((e) => !off && setData({ error: e.message }));
     return () => { off = true; };
   }, [from, to, businesses, tick]);
+  useEffect(() => { const t = setInterval(() => setFeedIdx((i) => i + 1), 3500); return () => clearInterval(t); }, []);
   useEffect(() => { list('clients').then(setClients).catch(() => {}); }, [businesses]);
 
   const sel = tab === 'geral' ? null : businesses.find((b) => b.id === tab) || null;
@@ -52,6 +54,17 @@ export default function CommandCenter({ businesses, go, onNew }) {
   const places = {};
   points.forEach((p) => { places[p.country] = places[p.country] || { v: 0, c: 0 }; places[p.country][p.kind === 'venda' ? 'v' : 'c'] += p.n; });
 
+  const mix = sum ? businesses.map((b) => ({ id: b.id, name: b.name, color: b.color, v: Math.max(0, sum.by[b.id].receita) })).filter((x) => x.v > 0) : [];
+  const mixTot = mix.reduce((a, x) => a + x.v, 0);
+  mix.forEach((x) => { x.p = mixTot ? x.v / mixTot : 0; });
+  const feed = [];
+  if (ok) {
+    if (!sel || sel.auto_source) data.countries.forEach((c) => feed.push({ key: 'v' + c.country, color: 'var(--cyan)', text: `${countryLabel(c.country)} · ${c.orders} venda${c.orders > 1 ? 's' : ''} no período` }));
+    data.txs.filter((x) => x.status === 'pago' && x.type === 'receita' && x.due_date >= from && x.due_date <= to && (!sel || x.business_id === sel.id)).slice(-6).reverse()
+      .forEach((x) => feed.push({ key: 't' + x.id, color: biz(x.business_id)?.color, text: `${biz(x.business_id)?.name} · recebido ${brl(x.amount)}` }));
+    clients.filter((c) => c.started_at && c.started_at >= from && (!sel || c.business_id === sel.id))
+      .forEach((c) => feed.push({ key: 'c' + c.id, color: 'var(--green)', text: `Novo cliente · ${c.name} (${countryLabel(c.country)})` }));
+  }
   const markPaid = async (x) => { await save('transactions', { id: x.id, status: 'pago', paid_at: t0 }); setTick((n) => n + 1); };
 
   return (
@@ -68,39 +81,42 @@ export default function CommandCenter({ businesses, go, onNew }) {
         </select>
       </div>
 
-      <div className="cc-title">
-        <div>
-          <p className="eyebrow">{sel ? 'Negócio' : 'Visão geral'} · {dateBR(from)} a {dateBR(to)}</p>
-          <h1>{sel ? sel.name : 'Centro de Comando'}</h1>
-        </div>
-        {sel && <button className="btn" onClick={() => go(bizRoute(sel))}>Abrir gestão →</button>}
-      </div>
-
       {!m ? <p className="muted">Carregando…</p> : (
         <>
-          <div className="kpis">
-            <Kpi label="Faturamento" value={brl(m.receita)} sub={`${brl(m.aReceber)} a receber`} tone="rev" />
-            <Kpi label="Custos" value={brl(m.custo)} sub={`${brl(m.aPagar)} a pagar`} tone="cost" />
-            <Kpi label="Lucro" value={brl(m.lucro)} sub={`Margem ${pct(m.margem)}`} tone={m.lucro >= 0 ? 'pos' : 'neg'} />
-            <Kpi label="Investimentos" value={brl(m.investimento)} sub="Equipamentos e implantação" tone="warn" />
-          </div>
+          <section className="hero">
+            <WorldMap points={points} />
+            <div className="hero-left glass">
+              <p className="eyebrow">{sel ? sel.name : 'Visão geral'}</p>
+              <span className="hero-label">Faturamento · {dateBR(from).slice(0, 5)} a {dateBR(to).slice(0, 5)}</span>
+              <strong className="hero-num"><CountMoney value={m.receita} /></strong>
+              <span className="hero-sub">{brl(m.aReceber)} a receber</span>
+              {!sel && mix.length > 0 && (
+                <>
+                  <span className="hero-label mt">Participação por negócio</span>
+                  <div className="mix">{mix.map((x) => <i key={x.id} style={{ width: `${x.p * 100}%`, background: x.color }} title={x.name} />)}</div>
+                  <ul className="mix-list">{mix.map((x) => <li key={x.id}><i className="dot" style={{ background: x.color }} /><span>{x.name}</span><b>{pct(x.p)}</b></li>)}</ul>
+                </>
+              )}
+              {sel && <button className="btn mt" onClick={() => go(bizRoute(sel))}>Abrir gestão →</button>}
+            </div>
+            <div className="hero-feed glass">
+              <span className="hero-label"><i className="live" />Atividade</span>
+              <ul>{(feed.length > 4 ? [...feed, ...feed].slice(feedIdx % feed.length, (feedIdx % feed.length) + 4) : feed).map((f, i) => (
+                <li key={f.key + (feed.length > 4 ? feedIdx : '')} style={{ animationDelay: `${i * 0.08}s` }}><i className="dot" style={{ background: f.color }} /><span>{f.text}</span></li>
+              ))}{!feed.length && <li className="muted">Sem movimentações no período</li>}</ul>
+            </div>
+            <div className="hero-kpis">
+              <GlassKpi label="A receber" value={m.aReceber} sub={overdue ? `${overdue} vencido(s)` : "Previsto no período"} tone="rev" icon="↗" />
+              <GlassKpi label="Custos" value={m.custo} sub={`${brl(m.aPagar)} a pagar`} tone="cost" icon="↘" />
+              <GlassKpi label="Lucro" value={m.lucro} sub={`Margem ${pct(m.margem)}`} tone={m.lucro >= 0 ? 'pos' : 'neg'} icon="◆" />
+              <GlassKpi label="Investimentos" value={m.investimento} sub="Equipamentos e implantação" tone="warn" icon="▣" />
+            </div>
+          </section>
 
-          <div className="cc-grid">
-            <section className="panel">
-              <div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div>
-              <Bars data={series} />
-            </section>
-            <section className="panel globe-panel">
-              <div className="panel-head"><h2>Onde estamos</h2><div className="legend"><span><i className="sw" style={{ background: 'var(--cyan)' }} />Vendas</span><span><i className="sw" style={{ background: 'var(--green)' }} />Clientes</span></div></div>
-              <Globe points={points} size={260} />
-              <ul className="country-list">
-                {Object.entries(places).sort((a, b) => b[1].v + b[1].c - a[1].v - a[1].c).slice(0, 5).map(([k, v]) => (
-                  <li key={k}><span>{countryLabel(k)}</span><b>{[v.v && `${v.v} venda${v.v > 1 ? 's' : ''}`, v.c && `${v.c} cliente${v.c > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</b></li>
-                ))}
-                {!points.length && <li className="muted">Cadastre o país dos clientes para marcar no globo</li>}
-              </ul>
-            </section>
-          </div>
+          <section className="panel">
+            <div className="panel-head"><h2>Últimos 6 meses</h2><Legend /></div>
+            <Bars data={series} />
+          </section>
 
           {!sel && (
             <section className="biz-cards">
@@ -140,6 +156,15 @@ export default function CommandCenter({ businesses, go, onNew }) {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+function GlassKpi({ label, value, sub, tone, icon }) {
+  return (
+    <div className={'gkpi ' + tone}>
+      <span className="gkpi-ic">{icon}</span>
+      <div><span className="kpi-label">{label}</span><strong><CountMoney value={value} /></strong><small>{sub}</small></div>
     </div>
   );
 }
