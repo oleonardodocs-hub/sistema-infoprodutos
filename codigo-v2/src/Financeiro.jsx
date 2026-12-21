@@ -52,7 +52,8 @@ function Visao({ businesses, go }) {
   const [dlg, ask] = usePayDialog();
   if (!d) return <p className="muted">Carregando…</p>;
 
-  const paid = d.txs.filter((t) => t.status === 'pago' || t.due_date.slice(0, 7) > realCur);
+  // meses futuros entram como previsto (tratados como realizados só para o cálculo)
+  const paid = d.txs.map((t) => (t.due_date.slice(0, 7) > realCur ? { ...t, status: 'pago' } : t)).filter((t) => t.status === 'pago');
   const monthSum = (m, bid) => {
     const s = summarize(businesses, paid.filter((t) => t.due_date.startsWith(m)), d.utm.filter((u) => u.date.startsWith(m)));
     return bid ? s.by[bid] : s.total;
