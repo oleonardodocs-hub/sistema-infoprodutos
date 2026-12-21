@@ -2,40 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crud, useRows } from './ui.jsx';
 import { save, list } from './db.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger } from './parts.jsx';
+import { ClientsList, ClientPage, Contratos, daysTo } from './Clientes.jsx';
 import { brl, dateBR, today, COUNTRY_OPTS, countryLabel, monthLabel, monthEnd } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['clientes', 'Clientes'], ['contratos', 'Contratos'], ['mensalidades', 'Mensalidades'], ['onboarding', 'Onboarding'], ['tarefas', 'Tarefas'], ['comercial', 'Comercial'], ['metas', 'Metas'], ['financeiro', 'Financeiro']];
-
-export const clientFields = [
-  { key: 'name', label: 'Nome / empresa', required: true }, { key: 'contact', label: 'Responsável' },
-  { key: 'phone', label: 'Telefone' }, { key: 'email', label: 'E-mail', type: 'email' },
-  { key: 'document', label: 'CPF / CNPJ' }, { key: 'country', label: 'País', type: 'select', required: true, options: COUNTRY_OPTS },
-  { key: 'started_at', label: 'Entrou em', type: 'date' }, { key: 'status', label: 'Status', type: 'select', required: true, options: [['ativo', 'Ativo'], ['inativo', 'Inativo']] },
-  { key: 'notes', label: 'Observações', type: 'textarea', full: true },
-];
-
-export function contractFields(settings) {
-  return [
-    { key: 'title', label: 'Serviço contratado', required: true }, { key: 'client_id', label: 'Cliente', type: 'select', lookup: 'clients' },
-    { key: 'value', label: 'Valor (R$)', type: 'money', required: true },
-    { key: 'recurrence', label: 'Cobrança', type: 'select', required: true, options: [['mensal', 'Mensal'], ['anual', 'Anual'], ['unico', 'Único']] },
-    { key: 'months', label: 'Duração (meses)', type: 'number', onSet: (v, s) => ({ end_date: endFrom(s.start_date, v) }) },
-    { key: 'due_day', label: 'Dia do vencimento', type: 'number' },
-    { key: 'start_date', label: 'Início', type: 'date', onSet: (v, s) => ({ end_date: endFrom(v, s.months) || s.end_date }) },
-    { key: 'end_date', label: 'Término / renovação', type: 'date' },
-    { key: 'status', label: 'Status', type: 'select', required: true, options: [['ativo', 'Ativo'], ['pausado', 'Pausado'], ['encerrado', 'Encerrado']] },
-    { key: 'doc_url', label: 'Contrato assinado (link do Drive)', type: 'url', full: true, placeholder: settings?.contract_template ? 'Use o modelo da aba Onboarding como base' : '' },
-    { key: 'notes', label: 'Observações', type: 'textarea', full: true },
-  ];
-}
-function endFrom(start, months) {
-  if (!start || !months) return undefined;
-  const d = new Date(start + 'T00:00:00Z');
-  d.setUTCMonth(d.getUTCMonth() + Number(months));
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-const daysTo = (d) => Math.round((new Date(d + 'T00:00:00Z') - new Date(today() + 'T00:00:00Z')) / 864e5);
 
 export default function Agencia({ business, tab, sub, go, onSettings, businesses }) {
   const active = TABS.some(([k]) => k === tab) ? tab : 'visao';
@@ -58,19 +28,8 @@ export default function Agencia({ business, tab, sub, go, onSettings, businesses
       <Tabs items={TABS} active={active} onPick={(k) => go(`agencia/${k}`)} />
       {active === 'visao' && <Visao business={business} clients={clients} contracts={contracts} go={go} />}
       {active === 'clientes' && (openClient
-        ? <ClientPage business={business} client={openClient} contracts={contracts} lookups={lookups} reload={reload} go={go} />
-        : <Crud table="clients" item="cliente" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
-          defaults={{ status: 'ativo', country: 'Brazil', started_at: today() }} newLabel="+ Cliente"
-          beforeSave={(r) => (r.id ? r : { ...r, onboarding: (settings.onboarding || []).map((t) => ({ t, done: false })) })}
-          onRowClick={(r) => go(`agencia/clientes/${r.id}`)}
-          columns={[
-            { key: 'name', label: 'Cliente', render: (r) => <><b>{r.name}</b><br /><span className="muted small">{r.contact}</span></> },
-            { key: 'country', label: 'País', render: (r) => countryLabel(r.country) },
-            { key: 'started_at', label: 'Cliente desde', type: 'date' },
-            { key: 'mrr', label: 'Mensal', render: (r) => brl((contracts || []).filter((c) => c.client_id === r.id && c.status === 'ativo' && c.recurrence === 'mensal').reduce((s, c) => s + Number(c.value), 0)) },
-            { key: 'onboarding', label: 'Onboarding', render: (r) => { const o = r.onboarding || []; const d = o.filter((x) => x.done).length; return o.length ? <span className={'pill ' + (d === o.length ? 'ok' : 'warn')}>{d}/{o.length}</span> : <span className="muted">—</span>; } },
-            { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : '')}>{r.status === 'ativo' ? 'Ativo' : 'Inativo'}</span> },
-          ]} />)}
+        ? <ClientPage key={openClient.id} business={business} client={openClient} contracts={contracts} lookups={lookups} reload={reload} go={go} base="agencia" showOnboarding />
+        : <ClientsList business={business} clients={clients} contracts={contracts} reload={reload} go={go} base="agencia" />)}
       {active === 'contratos' && <Contratos business={business} lookups={lookups} reload={reload} />}
       {active === 'mensalidades' && <Mensalidades businessId={business.id} contracts={contracts} clients={clients} />}
       {active === 'onboarding' && <OnboardingSetup business={business} onSaved={onSettings} />}
@@ -79,26 +38,6 @@ export default function Agencia({ business, tab, sub, go, onSettings, businesses
       {active === 'metas' && <GoalsEditor businessId={business.id} metrics={['novos_clientes', 'faturamento']} />}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} />}
     </div>
-  );
-}
-
-export function Contratos({ business, lookups, reload, clientId }) {
-  const settings = business.settings || {};
-  return (
-    <>
-      {!clientId && settings.contract_template && <p className="note">Modelo de contrato: <a href={settings.contract_template} target="_blank" rel="noreferrer">abrir modelo</a></p>}
-      <Crud table="contracts" item="contrato" title="Contratos" businessId={business.id} fields={contractFields(settings)} lookups={lookups} onChanged={reload}
-        defaults={{ recurrence: 'mensal', status: 'ativo', due_day: 10, start_date: today(), months: 12, end_date: endFrom(today(), 12), client_id: clientId || '' }}
-        filterRows={clientId ? (rows) => rows.filter((r) => r.client_id === clientId) : undefined}
-        columns={[
-          { key: 'title', label: 'Contrato', render: (r, l) => <><b>{r.title}</b><br /><span className="muted small">{(l.clients.find(([id]) => id === r.client_id) || [])[1]}</span></> },
-          { key: 'months', label: 'Duração', render: (r) => (r.months ? `${r.months} meses` : '') },
-          { key: 'end_date', label: 'Término', render: (r) => { if (!r.end_date) return ''; const d = daysTo(r.end_date); return <span className={d < 0 ? 'neg' : d <= 45 ? 'warn-t' : ''}>{dateBR(r.end_date)}{d >= 0 && d <= 45 ? ` (${d}d)` : d < 0 ? ' (vencido)' : ''}</span>; } },
-          { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : r.status === 'pausado' ? 'warn' : '')}>{{ ativo: 'Ativo', pausado: 'Pausado', encerrado: 'Encerrado' }[r.status]}</span> },
-          { key: 'doc_url', label: 'Documento', type: 'url' },
-          { key: 'value', label: 'Valor', type: 'money' },
-        ]} />
-    </>
   );
 }
 
@@ -155,56 +94,6 @@ function Visao({ business, clients, contracts, go }) {
           )}
         </section>
       </div>
-    </>
-  );
-}
-
-function ClientPage({ business, client, contracts, lookups, reload, go }) {
-  const [c, setC] = useState(client);
-  const [newItem, setNewItem] = useState('');
-  useEffect(() => setC(client), [client]);
-  const onb = c.onboarding || [];
-  const setOnb = async (next) => { setC({ ...c, onboarding: next }); await save('clients', { id: c.id, onboarding: next }); reload(); };
-  const done = onb.filter((x) => x.done).length;
-  const mrr = (contracts || []).filter((k) => k.client_id === c.id && k.status === 'ativo' && k.recurrence === 'mensal').reduce((s, k) => s + Number(k.value), 0);
-  const template = business.settings?.onboarding || [];
-  return (
-    <>
-      <button className="link back" onClick={() => go('agencia/clientes')}>← Clientes</button>
-      <div className="client-head panel">
-        <div>
-          <h2 className="big">{c.name}</h2>
-          <p className="muted">{[c.contact, c.phone, c.email, countryLabel(c.country)].filter(Boolean).join(' · ')}</p>
-        </div>
-        <div className="client-stats">
-          <div><span>Cliente desde</span><b>{dateBR(c.started_at) || '—'}</b></div>
-          <div><span>Mensal</span><b>{brl(mrr)}</b></div>
-          <div><span>Status</span><b className={c.status === 'ativo' ? 'pos' : ''}>{c.status === 'ativo' ? 'Ativo' : 'Inativo'}</b></div>
-        </div>
-      </div>
-
-      <div className="cc-grid">
-        <Contratos business={business} lookups={lookups} reload={reload} clientId={c.id} />
-        <section className="panel">
-          <div className="panel-head"><h2>Onboarding</h2><span className="muted small">{done}/{onb.length}</span></div>
-          {onb.length > 0 && <div className="mx"><Progress value={done} target={onb.length} color="var(--green)" /></div>}
-          <ul className="checklist">
-            {onb.map((x, i) => (
-              <li key={i}>
-                <label><input type="checkbox" checked={x.done} onChange={() => setOnb(onb.map((y, j) => (j === i ? { ...y, done: !y.done } : y)))} /><span className={x.done ? 'done' : ''}>{x.t}</span></label>
-                <button className="icon-btn" onClick={() => setOnb(onb.filter((_, j) => j !== i))} aria-label="Remover">✕</button>
-              </li>
-            ))}
-          </ul>
-          <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (newItem.trim()) { setOnb([...onb, { t: newItem.trim(), done: false }]); setNewItem(''); } }}>
-            <input placeholder="Adicionar etapa" value={newItem} onChange={(e) => setNewItem(e.target.value)} />
-            <button className="btn ghost">Adicionar</button>
-          </form>
-          {onb.length === 0 && template.length > 0 && <div className="mx pb"><button className="btn" onClick={() => setOnb(template.map((t) => ({ t, done: false })))}>Aplicar modelo de onboarding</button></div>}
-        </section>
-      </div>
-      <Tasks businessId={business.id} clientId={c.id} title="Tarefas do cliente" />
-      <Ledger businessId={business.id} clientId={c.id} preset={{ month: '' }} title="Financeiro do cliente" hideKpis />
     </>
   );
 }

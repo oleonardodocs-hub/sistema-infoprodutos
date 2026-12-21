@@ -52,7 +52,7 @@ export default function WorldMap({ points = [], theme = 'dark' }) {
     const hex = (x, y, rr) => { b.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; b.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a)); } b.closePath(); };
     for (const [lon, lat] of LAND.dots) {
       const [x, y] = proj(lon, lat, w, h);
-      let col = light ? [120, 150, 205] : [38, 78, 150], alpha = (light ? 0.5 : 0.42) + 0.18 * Math.sin(lon * 0.37 + lat * 0.21);
+      let col = light ? [148, 163, 196] : [38, 78, 150], alpha = (light ? 0.55 : 0.42) + 0.18 * Math.sin(lon * 0.37 + lat * 0.21);
       for (const p of places) {
         const d = Math.hypot(lon - p.lon, (lat - p.lat) * 1.2);
         if (d < 9) { const k = 1 - d / 9; col = col.map((c, i) => Math.round(c + (COLORS[p.kind][i] - c) * k * 0.85)); alpha = Math.max(alpha, 0.5 + 0.45 * k); }

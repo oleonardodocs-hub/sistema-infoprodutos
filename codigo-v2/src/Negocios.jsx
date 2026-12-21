@@ -3,7 +3,7 @@ import { Crud, useRows } from './ui.jsx';
 import { list, utmifyBetween } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend } from './parts.jsx';
-import { clientFields, Contratos } from './Agencia.jsx';
+import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel } from './config.js';
 
 const thisMonth = () => today().slice(0, 7);
@@ -76,7 +76,7 @@ function BizCard({ b, onClick }) {
 const ALL_TABS = [['visao', 'Visão geral', null], ['financeiro', 'Financeiro', null], ['clientes', 'Clientes', 'clientes'], ['contratos', 'Contratos', 'contratos'],
   ['mensalidades', 'Mensalidades', 'mensalidades'], ['ativos', 'Ativos', 'ativos'], ['tarefas', 'Tarefas', 'entregas'], ['comercial', 'Comercial', 'funil'], ['metas', 'Metas', null]];
 
-export function NegocioPage({ business, tab, go, onSettings, businesses }) {
+export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) {
   const tabs = ALL_TABS.filter(([, , mod]) => !mod || business.modules.includes(mod));
   const active = tabs.some(([k]) => k === tab) ? tab : 'visao';
   const [clients, reloadClients] = useRows('clients', business.id);
@@ -98,9 +98,9 @@ export function NegocioPage({ business, tab, go, onSettings, businesses }) {
       <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
       {active === 'visao' && <Visao business={business} go={(t) => go(`${base}/${t}`)} />}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
-      {active === 'clientes' && <Crud table="clients" item="cliente" title="Clientes" businessId={business.id} fields={clientFields} lookups={lookups} onChanged={reload}
-        defaults={{ status: 'ativo', country: 'Brazil', started_at: today() }} newLabel="+ Cliente"
-        columns={[{ key: 'name', label: 'Cliente', render: (r) => <><b>{r.name}</b><br /><span className="muted small">{r.contact}</span></> }, { key: 'country', label: 'País', render: (r) => countryLabel(r.country) }, { key: 'phone', label: 'Telefone' }, { key: 'started_at', label: 'Desde', type: 'date' }, { key: 'status', label: 'Status', render: (r) => <span className={'pill ' + (r.status === 'ativo' ? 'ok' : '')}>{r.status === 'ativo' ? 'Ativo' : 'Inativo'}</span> }]} />}
+      {active === 'clientes' && (sub && (clients || []).find((c) => c.id === sub)
+        ? <ClientPage key={sub} business={business} client={clients.find((c) => c.id === sub)} contracts={contracts} lookups={lookups} reload={reload} go={go} base={base} />
+        : <ClientsList business={business} clients={clients} contracts={contracts} reload={reload} go={go} base={base} />)}
       {active === 'contratos' && <Contratos business={business} lookups={lookups} reload={reload} />}
       {active === 'mensalidades' && <Mensalidades businessId={business.id} contracts={contracts} clients={clients} />}
       {active === 'ativos' && <Ativos business={business} lookups={lookups} reload={reload} />}
