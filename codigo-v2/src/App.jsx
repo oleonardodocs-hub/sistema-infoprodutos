@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { sb, list, save, remove, backupAll } from './db.js';
 import { MODULES, TEMPLATES, COLORS, KINDS } from './config.js';
+import { syncRecurring } from './sync.js';
 import { Modal, Confirm } from './ui.jsx';
 import CommandCenter from './CommandCenter.jsx';
 import Agencia from './Agencia.jsx';
@@ -155,7 +156,11 @@ export default function App() {
     const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
-  const load = () => list('businesses', {}, 'sort').then((r) => { setBusinesses(r.filter((b) => b.active)); setLoaded(true); });
+  const load = async () => {
+    const r = await list('businesses', {}, 'sort');
+    if (!loaded) { try { await syncRecurring(); } catch {} }
+    setBusinesses(r.filter((b) => b.active)); setLoaded(true);
+  };
   useEffect(() => { if (session) load(); }, [session]);
   useEffect(() => setMenu(false), [route]);
 

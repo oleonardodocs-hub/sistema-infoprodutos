@@ -4,6 +4,7 @@ import { save, remove, list } from './db.js';
 import { Progress, Tasks, Ledger } from './parts.jsx';
 import { brl, dateBR, today, COUNTRY_OPTS, countryLabel } from './config.js';
 import * as cofre from './vault.js';
+import { syncRecurring } from './sync.js';
 
 export function endFrom(start, months) {
   if (!start || !months) return undefined;
@@ -35,7 +36,7 @@ export function Contratos({ business, lookups, reload, clientId }) {
   return (
     <div>
       {!clientId && settings.contract_template && <p className="note">Modelo de contrato: <a href={settings.contract_template} target="_blank" rel="noreferrer">abrir modelo</a></p>}
-      <Crud table="contracts" item="contrato" title="Contratos" businessId={business.id} fields={contractFields()} lookups={lookups} onChanged={reload}
+      <Crud table="contracts" item="contrato" title="Contratos" businessId={business.id} fields={contractFields()} lookups={lookups} onChanged={async () => { try { await syncRecurring(); } catch {} reload(); }}
         defaults={{ recurrence: 'mensal', status: 'ativo', due_day: 10, start_date: today(), months: 12, end_date: endFrom(today(), 12), client_id: clientId || '' }}
         filterRows={clientId ? (rows) => rows.filter((r) => r.client_id === clientId) : undefined}
         columns={[
@@ -86,6 +87,7 @@ export function ClientForm({ business, initial, onClose, onSaved }) {
       if (isNew && withContract && k.title && k.value) {
         await save('contracts', { business_id: business.id, client_id: saved.id, title: k.title, value: Number(k.value), recurrence: k.recurrence, months: Number(k.months) || null, due_day: Number(k.due_day) || null, start_date: k.start_date, end_date: endFrom(k.start_date, k.months) || null, status: 'ativo' });
       }
+      try { await syncRecurring(); } catch {}
       onSaved(saved);
     } catch (e2) { setErr(e2.message); setBusy(false); }
   };
