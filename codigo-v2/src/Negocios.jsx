@@ -4,8 +4,8 @@ import { list, utmifyBetween } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend, MonthBills } from './parts.jsx';
 import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
-import { FinDash, CostRanking, InfoRanking } from './Financeiro.jsx';
-import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel } from './config.js';
+import { FinDash, InfoRanking } from './Financeiro.jsx';
+import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel, addMonths } from './config.js';
 
 const thisMonth = () => today().slice(0, 7);
 
@@ -21,6 +21,12 @@ export function useBizNumbers(business) {
     if (!txs) return null;
     const m = thisMonth();
     const mo = summarize([business], txs.filter((t) => t.due_date.startsWith(m)), utm.filter((u) => u.date.startsWith(m))).by[business.id];
+    const nm = addMonths(m, 1);
+    const nx = summarize([business], txs.filter((t) => t.due_date.startsWith(nm)), []).by[business.id];
+    const prev = { receita: mo.receita + mo.aReceber, custo: mo.custo + mo.aPagar };
+    prev.lucro = prev.receita - prev.custo;
+    const next = { month: nm, receita: nx.receita + nx.aReceber, custo: nx.custo + nx.aPagar };
+    next.lucro = next.receita - next.custo;
     const all = summarize([business], txs, utm).by[business.id];
     const months = lastMonths(6);
     const series = monthlySeries([business], months, txs, utm, business.id);
@@ -29,7 +35,7 @@ export function useBizNumbers(business) {
     const recup = all.investimento ? Math.min(1, Math.max(0, all.lucro / all.investimento)) : 0;
     const falta = Math.max(0, all.investimento - Math.max(0, all.lucro));
     const mesesPayback = all.investimento && falta > 0 && avgLucro > 0 ? Math.ceil(falta / avgLucro) : null;
-    return { mo, all, series, recup, falta, mesesPayback, txs };
+    return { mo, all, series, recup, falta, mesesPayback, txs, prev, next, month: m };
   }, [txs, utm, business]);
 }
 
@@ -51,23 +57,26 @@ export function NegociosList({ businesses, go, onNew }) {
 
 function BizCard({ b, onClick }) {
   const n = useBizNumbers(b);
+  const mName = (m) => monthLabel(m).split(' ')[0];
   return (
-    <button className="biz-card" style={{ '--c': b.color }} onClick={onClick}>
+    <button className="biz-card neg-card" style={{ '--c': b.color }} onClick={onClick}>
       <div className="biz-head"><i className="dot" style={{ background: b.color }} /><b>{b.name}</b></div>
       {b.description && <span className="muted small clamp">{b.description}</span>}
       {!n ? <span className="muted small">Carregando…</span> : (
         <>
-          <div className="biz-nums">
-            <div><span>Faturamento mês</span><strong>{brlShort(n.mo.receita)}</strong></div>
-            <div><span>Custos mês</span><strong>{brlShort(n.mo.custo)}</strong></div>
-            <div><span>Lucro mês</span><strong className={n.mo.lucro >= 0 ? 'pos' : 'neg'}>{brlShort(n.mo.lucro)}</strong></div>
+          <div className="nc-month">
+            <div className="nc-row"><span>{mName(n.month)} · a receber</span><b>{brl(n.prev.receita)}</b></div>
+            <div className="meter"><i style={{ width: `${n.prev.receita ? Math.min(100, (n.mo.receita / n.prev.receita) * 100) : 0}%`, background: 'var(--green)' }} /></div>
+            <div className="nc-row small"><span className="pos">Recebido {brl(n.mo.receita)}</span><span className="muted">Falta {brl(Math.max(0, n.prev.receita - n.mo.receita))}</span></div>
           </div>
-          {n.all.investimento > 0 ? (
-            <>
-              <div className="meter"><i style={{ width: `${n.recup * 100}%` }} /></div>
-              <span className="biz-foot">Investimento {brlShort(n.all.investimento)} · {pct(n.recup)} recuperado</span>
-            </>
-          ) : <span className="biz-foot">Sem investimento registrado</span>}
+          <div className="biz-nums">
+            <div><span>Custos {mName(n.month).toLowerCase()}</span><strong>{brlShort(n.prev.custo)}</strong></div>
+            <div><span>Lucro previsto</span><strong className={n.prev.lucro >= 0 ? 'pos' : 'neg'}>{brlShort(n.prev.lucro)}</strong></div>
+            <div><span>{mName(n.next.month)} previsto</span><strong>{brlShort(n.next.receita)}</strong></div>
+          </div>
+          {n.all.investimento > 0
+            ? <span className="biz-foot">Investimento {brlShort(n.all.investimento)} · {pct(n.recup)} recuperado</span>
+            : <span className="biz-foot">Sem investimento registrado</span>}
         </>
       )}
     </button>
@@ -98,7 +107,7 @@ export function NegocioPage({ business, tab, sub, go, onSettings, businesses }) 
         <button className="btn ghost" onClick={onSettings}>Configurar negócio</button>
       </div>
       <Tabs items={tabs.map(([k, l]) => [k, l])} active={active} onPick={(k) => go(`${base}/${k}`)} />
-      {active === 'visao' && <><FinDash key={'f' + ver} businesses={businesses} scope={business} go={go} ranking={(ctx) => <CostRanking {...ctx} />} /><h3 className="sec-title">Operação do negócio</h3><MonthBills business={business} onChanged={() => setVer((v) => v + 1)} /><Visao key={ver} business={business} go={(t) => go(`${base}/${t}`)} compact /></>}
+      {active === 'visao' && <><MonthBills business={business} onChanged={() => setVer((v) => v + 1)} /><Visao key={ver} business={business} go={(t) => go(`${base}/${t}`)} /></>}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
       {active === 'clientes' && (sub && (clients || []).find((c) => c.id === sub)
         ? <ClientPage key={sub} business={business} client={clients.find((c) => c.id === sub)} contracts={contracts} lookups={lookups} reload={reload} go={go} base={base} />
@@ -124,12 +133,12 @@ function Visao({ business, go, compact }) {
   return (
     <>
       {!compact && <div className="kpis">
-        <Kpi label={`Faturamento · ${monthLabel(m).split(' ')[0]}`} value={brl(n.mo.receita)} sub={meta ? `Meta ${brl(meta)} · ${pct(n.mo.receita / meta)}` : `${brl(n.mo.aReceber)} a receber`} tone="rev">
-          {meta > 0 && <Progress value={n.mo.receita} target={meta} />}
+        <Kpi label={`Recebido · ${monthLabel(m).split(' ')[0]}`} value={brl(n.mo.receita)} sub={`de ${brl(n.prev.receita)} previsto${meta ? ` · meta ${brl(meta)}` : ''}`} tone="rev">
+          <Progress value={n.mo.receita} target={meta || n.prev.receita || 1} color="var(--green)" />
         </Kpi>
-        <Kpi label="Custos do mês" value={brl(n.mo.custo)} sub={`Fixo ${brl(n.mo.fixo)} · Operacional ${brl(n.mo.variavel)}`} tone="cost" />
-        <Kpi label="Lucro do mês" value={brl(n.mo.lucro)} sub={metaL ? `Meta ${brl(metaL)}` : `Margem ${pct(n.mo.margem)}`} tone={n.mo.lucro >= 0 ? 'pos' : 'neg'}>
-          {metaL > 0 && <Progress value={Math.max(0, n.mo.lucro)} target={metaL} color="var(--green)" />}
+        <Kpi label={`Custos · ${monthLabel(m).split(' ')[0]}`} value={brl(n.prev.custo)} sub={`${brl(n.mo.custo)} já pago`} tone="cost" />
+        <Kpi label="Lucro previsto do mês" value={brl(n.prev.lucro)} sub={`Realizado até agora ${brl(n.mo.lucro)}`} tone={n.prev.lucro >= 0 ? 'pos' : 'neg'}>
+          {metaL > 0 && <Progress value={Math.max(0, n.prev.lucro)} target={metaL} color="var(--green)" />}
         </Kpi>
         <Kpi label="Investimento total" value={brl(n.all.investimento)} sub={n.all.investimento ? `${pct(n.recup)} recuperado` : 'Equipamento, implantação'} tone="warn">
           {n.all.investimento > 0 && <Progress value={n.recup} target={1} color="var(--amber)" />}
