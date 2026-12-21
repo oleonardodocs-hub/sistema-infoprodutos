@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AreaChart, Sparkline, Gauge, Donut, BarPairs, Delta } from './charts.jsx';
 import { transactionsBetween, utmifyBetween, save, list } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Tabs, Ledger, Bars, Legend, usePayDialog } from './parts.jsx';
-import { brl, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths } from './config.js';
+import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths } from './config.js';
 
 const TABS = [['visao', 'Visão geral'], ['receber', 'Contas a receber'], ['pagar', 'Contas a pagar'], ['extrato', 'Extrato'], ['projecao', 'Projeção'], ['dre', 'DRE']];
 
@@ -34,21 +35,72 @@ function useData(businesses, from, to) {
   return [d, () => setV((x) => x + 1)];
 }
 
+const RANGES = [['1M', 1], ['3M', 3], ['6M', 6], ['12M', 12]];
+const METRICS = [['lucro', 'Lucro'], ['receita', 'Faturamento'], ['custo', 'Custos']];
+
 function Visao({ businesses, go }) {
-  const [month, setMonth] = useState(today().slice(0, 7));
-  const months = lastMonths(6);
-  const from = months[0].from < `${month}-01` ? months[0].from : `${month}-01`;
-  const to = monthEnd(month) > months[5].to ? monthEnd(month) : months[5].to;
+  const cur = today().slice(0, 7);
+  const [range, setRange] = useState('6M');
+  const [metric, setMetric] = useState('lucro');
+  const months24 = useMemo(() => Array.from({ length: 24 }, (_, i) => addMonths(cur, i - 23)), [cur]);
+  const from = `${months24[0]}-01`;
+  const ahead = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10);
+  const to = ahead > monthEnd(cur) ? ahead : monthEnd(cur);
   const [d, reload] = useData(businesses, from, to);
   const [dlg, ask] = usePayDialog();
   if (!d) return <p className="muted">Carregando…</p>;
-  const mTx = d.txs.filter((t) => t.due_date.startsWith(month));
-  const s = summarize(businesses, mTx, d.utm.filter((u) => u.date.startsWith(month)), today());
-  const t = s.total;
-  const series = monthlySeries(businesses, months, d.txs, d.utm);
-  const open = (type) => d.txs.filter((x) => x.type === type && x.status === 'previsto').sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
-  const vencidos = d.txs.filter((x) => x.status === 'previsto' && x.due_date < today());
+
+  const paid = d.txs.filter((t) => t.status === 'pago');
+  const monthSum = (m, bid) => {
+    const s = summarize(businesses, paid.filter((t) => t.due_date.startsWith(m)), d.utm.filter((u) => u.date.startsWith(m)));
+    return bid ? s.by[bid] : s.total;
+  };
+  const per = Object.fromEntries(months24.map((m) => [m, monthSum(m)]));
+  const n = RANGES.find(([k]) => k === range)[1];
+  const curM = months24.slice(-n), prevM = months24.slice(-2 * n, -n);
+  // No 1M, compara com o mês anterior até o mesmo dia (comparação justa)
+  const dayN = today().slice(8);
+  const prevPartial = (() => { const pm = months24[22]; const lim = `${pm}-${dayN}`; return summarize(businesses, paid.filter((t) => t.due_date.startsWith(pm) && t.due_date <= lim), d.utm.filter((u) => u.date.startsWith(pm) && u.date <= lim)).total; })();
+  const agg = (ms, k) => (n === 1 && ms.length === 1 && ms[0] === months24[22] ? prevPartial[k] : ms.reduce((s, m) => s + per[m][k], 0));
+  const val = (k, ms) => k === 'margem' ? (agg(ms, 'receita') ? agg(ms, 'lucro') / agg(ms, 'receita') : 0) : agg(ms, k);
+
+  // dados do gráfico principal
+  let chart;
+  if (n === 1) {
+    const days = Number(today().slice(8));
+    let acc = 0;
+    chart = Array.from({ length: days }, (_, i) => {
+      const day = `${cur}-${String(i + 1).padStart(2, '0')}`;
+      const s = summarize(businesses, paid.filter((t) => t.due_date === day), d.utm.filter((u) => u.date === day)).total;
+      acc += s[metric];
+      return { label: String(i + 1).padStart(2, '0'), full: dateBR(day), value: acc };
+    });
+  } else {
+    chart = curM.map((m) => ({ label: monthLabel(m).slice(0, 3), full: monthLabel(m), value: per[m][metric] }));
+  }
+  const heroCur = val(metric, curM), heroPrev = val(metric, prevM);
+  const color = metric === 'custo' ? 'var(--amber)' : metric === 'receita' ? 'var(--blue)' : 'var(--cyan)';
+  const last12 = months24.slice(-12);
+
+  // saúde: recebido do previsto no mês
+  const mTx = d.txs.filter((t) => t.due_date.startsWith(cur));
+  const recPrev = mTx.filter((t) => t.type === 'receita').reduce((s, t) => s + Number(t.amount), 0);
+  const recOk = mTx.filter((t) => t.type === 'receita' && t.status === 'pago').reduce((s, t) => s + Number(t.amount), 0);
+  const vencidos = d.txs.filter((t) => t.status === 'previsto' && t.due_date < today());
+
+  // composição de custos no período
+  const comp = (k) => curM.reduce((s, m) => s + per[m][k], 0);
+  const ads = comp('ads');
+  const parts = [
+    { label: 'Fixos', value: comp('fixo'), color: 'var(--blue)' },
+    { label: 'Operacionais', value: comp('variavel') - ads, color: 'var(--cyan)' },
+    { label: 'Anúncios', value: ads, color: '#a78bfa' },
+    { label: 'Investimentos', value: comp('investimento'), color: 'var(--amber)' },
+  ];
+  const custoTotal = parts.reduce((s, p) => s + p.value, 0);
+
   const biz = (id) => businesses.find((b) => b.id === id);
+  const open = (type) => d.txs.filter((x) => x.type === type && x.status === 'previsto' && x.due_date <= ahead).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
   const pay = async (x) => { const r = await ask({ type: x.type, title: x.description, amount: x.amount, due: x.due_date, notes: x.notes }); if (!r) return; await save('transactions', { id: x.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null }); reload(); };
   const List = ({ rows, type }) => rows.length === 0 ? <p className="muted pad">Nada em aberto.</p> : (
     <ul className="due-list">{rows.map((x) => (
@@ -59,34 +111,85 @@ function Visao({ businesses, go }) {
         <button className="link" onClick={() => pay(x)}>{type === 'receita' ? 'Recebido' : 'Pago'}</button>
       </li>))}</ul>
   );
+  const kpis = [
+    ['Faturamento', 'receita', 'var(--blue)', false],
+    ['Custos', 'custo', 'var(--amber)', true],
+    ['Lucro', 'lucro', 'var(--green)', false],
+  ];
 
   return (
-    <>
+    <div className="fin">
       {dlg}
-      <div className="toolbar-line">
-        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês" />
-        <span className="muted">{monthLabel(month)}</span>
-        {vencidos.length > 0 && <span className="pill neg">{vencidos.length} lançamento(s) vencido(s)</span>}
+      <section className="panel fin-hero">
+        <div className="fin-hero-top">
+          <div>
+            <div className="seg small">{METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>
+            <span className="fin-hero-label">{METRICS.find(([k]) => k === metric)[1]} · {n === 1 ? monthLabel(cur) : `últimos ${n} meses`}</span>
+            <strong className={'fin-hero-num ' + (metric === 'lucro' && heroCur < 0 ? 'neg' : '')}>{brl(heroCur)}</strong>
+            <span className="fin-hero-sub"><Delta cur={heroCur} prev={heroPrev} invert={metric === 'custo'} /> <span className="muted">vs {n === 1 ? `mesmo período de ${monthLabel(months24[22]).split(' ')[0].toLowerCase()}` : `${n} meses anteriores`}</span></span>
+          </div>
+          <div className="range">{RANGES.map(([k]) => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{k}</button>)}</div>
+        </div>
+        <AreaChart data={chart} color={color} />
+      </section>
+
+      <div className="fin-kpis">
+        {kpis.map(([l, k, c, inv]) => (
+          <div key={k} className="fkpi">
+            <div className="fkpi-top"><span>{l}</span><Delta cur={val(k, curM)} prev={val(k, prevM)} invert={inv} /></div>
+            <strong className={k === 'lucro' && val(k, curM) < 0 ? 'neg' : ''}>{brl(val(k, curM))}</strong>
+            <Sparkline values={last12.map((m) => per[m][k])} color={c} />
+          </div>
+        ))}
+        <div className="fkpi">
+          <div className="fkpi-top"><span>Margem</span><Delta cur={val('margem', curM)} prev={val('margem', prevM)} /></div>
+          <strong>{pct(val('margem', curM))}</strong>
+          <Sparkline values={last12.map((m) => (per[m].receita ? per[m].lucro / per[m].receita : 0))} color="#a78bfa" />
+        </div>
       </div>
-      <div className="kpis">
-        <Kpi label="Recebido" value={brl(t.receita)} sub={`${brl(t.aReceber)} a receber`} tone="rev" />
-        <Kpi label="Custos pagos" value={brl(t.custo)} sub={`${brl(t.aPagar)} a pagar`} tone="cost" />
-        <Kpi label="Lucro operacional" value={brl(t.lucro)} sub={`Margem ${pct(t.margem)}`} tone={t.lucro >= 0 ? 'pos' : 'neg'} />
-        <Kpi label="Saldo de caixa" value={brl(t.caixa)} sub={`Após ${brl(t.investimento)} em investimentos`} tone={t.caixa >= 0 ? 'pos' : 'neg'} />
-      </div>
-      <div className="cc-grid">
-        <section className="panel"><div className="panel-head"><h2>Fluxo dos últimos 6 meses</h2><Legend /></div><Bars data={series} /></section>
+
+      <div className="fin-row3">
         <section className="panel">
-          <div className="panel-head"><h2>Por centro de custo</h2><button className="link" onClick={() => go('financeiro/dre')}>Ver DRE</button></div>
-          <ul className="ops">{businesses.map((b) => { const m = s.by[b.id]; return (
-            <li key={b.id}><span className="biz-chip"><i className="dot" style={{ background: b.color }} />{b.name}</span><b className={m.lucro >= 0 ? 'pos' : 'neg'}>{brl(m.lucro)}</b></li>); })}</ul>
+          <div className="panel-head"><h2>Entradas x saídas</h2><div className="legend"><span><i className="sw" style={{ background: 'var(--cyan)' }} />Entradas</span><span><i className="sw cost" />Saídas</span></div></div>
+          <div className="mx pb"><BarPairs data={months24.slice(-6).map((m) => ({ label: monthLabel(m).slice(0, 3), a: per[m].receita, b: per[m].custo + per[m].investimento }))} /></div>
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Para onde vai o dinheiro</h2><span className="muted small">{n === 1 ? 'no mês' : `${n} meses`}</span></div>
+          <div className="mx pb">{custoTotal > 0 ? <Donut parts={parts} center={brlShort(custoTotal)} sub="em saídas" /> : <p className="muted">Sem saídas no período.</p>}</div>
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Saúde do mês</h2>{vencidos.length > 0 && <span className="pill neg">{vencidos.length} vencido(s)</span>}</div>
+          <div className="mx pb"><Gauge value={recPrev ? recOk / recPrev : 0} label="do previsto já recebido" sub={`${brl(recOk)} de ${brl(recPrev)}`} /></div>
         </section>
       </div>
+
+      <section className="panel">
+        <div className="panel-head"><h2>Por negócio</h2><button className="link" onClick={() => go('financeiro/dre')}>Ver DRE</button></div>
+        <div className="table-wrap"><table className="biz-table">
+          <thead><tr><th>Negócio</th><th className="num">Faturamento</th><th className="num">Custos</th><th className="num">Lucro</th><th className="num">Margem</th><th>Últimos 6 meses</th><th className="num">Variação</th></tr></thead>
+          <tbody>{businesses.map((b) => {
+            const bm = (ms, k) => ms.reduce((s, m) => s + monthSum(m, b.id)[k], 0);
+            const r = bm(curM, 'receita'), c = bm(curM, 'custo'), l = r - c;
+            return (
+              <tr key={b.id}>
+                <td><span className="biz-chip"><i className="dot" style={{ background: b.color }} /><b>{b.name}</b></span></td>
+                <td className="num">{brl(r)}</td>
+                <td className="num">{brl(c)}</td>
+                <td className={'num ' + (l >= 0 ? 'pos' : 'neg')}>{brl(l)}</td>
+                <td className="num">{pct(r ? l / r : 0)}</td>
+                <td style={{ width: 150 }}><Sparkline values={months24.slice(-6).map((m) => monthSum(m, b.id).lucro)} color={b.color} height={30} /></td>
+                <td className="num"><Delta cur={l} prev={bm(prevM, 'receita') - bm(prevM, 'custo')} /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      </section>
+
       <div className="cc-grid two eq">
         <section className="panel"><div className="panel-head"><h2>A receber</h2><button className="link" onClick={() => go('financeiro/receber')}>Ver todas</button></div><List rows={open('receita')} type="receita" /></section>
         <section className="panel"><div className="panel-head"><h2>A pagar</h2><button className="link" onClick={() => go('financeiro/pagar')}>Ver todas</button></div><List rows={open('despesa')} type="despesa" /></section>
       </div>
-    </>
+    </div>
   );
 }
 

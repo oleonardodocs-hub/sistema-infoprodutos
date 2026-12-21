@@ -434,3 +434,48 @@ h2.big { font-size: 22px; margin-bottom: 4px; }
 .proj-bar i { display: block; height: 5px; border-radius: 3px; }
 .proj-bar i.r { background: var(--green); } .proj-bar i.p { background: var(--amber); }
 tr.sel td { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+
+/* Financeiro v2 */
+.fin-hero { padding: 20px 20px 8px; background: radial-gradient(700px 260px at 30% 0%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%), var(--card); }
+.fin-hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.fin-hero-label { display: block; margin-top: 14px; font-size: 12px; color: var(--mut); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 500; }
+.fin-hero-num { display: block; font-size: 40px; font-weight: 700; letter-spacing: -0.03em; margin: 4px 0; }
+.fin-hero-sub { font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.seg.small button { padding: 5px 11px; font-size: 12.5px; }
+.range { display: flex; gap: 4px; background: var(--field2); border: 1px solid var(--line2); border-radius: 10px; padding: 3px; }
+.range button { background: none; border: 0; color: var(--mut); padding: 6px 12px; border-radius: 7px; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.range button.on { background: linear-gradient(180deg, #2bb0ff, #1488e0); color: #fff; box-shadow: 0 4px 14px rgba(31, 168, 255, 0.35); }
+.area-wrap { position: relative; }
+.area { width: 100%; height: auto; display: block; }
+.area .grid { stroke: var(--line); stroke-dasharray: 3 5; }
+.area .zero { stroke: var(--line2); }
+.area .axis { fill: var(--mut); font-size: 11px; }
+.bars2 .axis { fill: var(--mut); font-size: 14px; }
+.area .cross { stroke: var(--line2); stroke-dasharray: 4 4; }
+.area-tip { position: absolute; transform: translate(-50%, calc(-100% - 16px)); background: var(--modal); border: 1px solid var(--line2); border-radius: 10px; padding: 8px 12px; pointer-events: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); font-size: 12px; }
+.area-tip span { color: var(--mut); } .area-tip b { font-size: 15px; }
+.delta { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+.delta.up { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.delta.down { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+.delta.muted { padding: 0; font-weight: 400; }
+.fin-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.fkpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.fkpi-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--mut); font-weight: 500; }
+.fkpi strong { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.spark { width: 100%; height: 40px; display: block; }
+.biz-table .spark { height: 30px; }
+.fin-row3 { display: grid; grid-template-columns: 1.3fr 1fr 0.8fr; gap: 18px; }
+.fin-row3 > .panel { margin-bottom: 18px; }
+.bars2 { width: 100%; height: auto; display: block; }
+.gauge { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.gauge svg { width: 100%; max-width: 220px; }
+.gauge strong { font-size: 28px; font-weight: 700; margin-top: -26px; }
+.gauge span { font-size: 12.5px; color: var(--mut); } .gauge small { font-size: 12px; color: var(--mut); margin-top: 4px; }
+.donut { display: flex; align-items: center; gap: 16px; }
+.donut svg { width: 150px; flex: none; }
+.donut-c { fill: var(--ink); font-size: 17px; font-weight: 700; } .donut-s { fill: var(--mut); font-size: 10px; }
+.donut ul { list-style: none; margin: 0; padding: 0; flex: 1; font-size: 12.5px; }
+.donut li { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.donut li i { width: 10px; height: 10px; border-radius: 3px; flex: none; } .donut li span { flex: 1; color: var(--mut); }
+@media (max-width: 1200px) { .fin-row3 { grid-template-columns: 1fr 1fr; } .fin-kpis { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .fin-row3 { grid-template-columns: 1fr; } .fin-hero-num { font-size: 30px; } .donut { flex-direction: column; } }
