@@ -416,3 +416,6 @@ h2.big { font-size: 22px; margin-bottom: 4px; }
 .paycheck.on i { background: var(--green); border-color: var(--green); color: #fff; }
 .paycheck.late { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .pay-list li { align-items: center; }
+
+.paychecks { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.paycheck-row { display: flex; align-items: center; gap: 8px; }

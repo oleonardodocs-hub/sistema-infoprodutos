@@ -166,7 +166,7 @@ export function ClientsList({ business, clients, contracts, reload, go, base }) 
                 <td>{dateBR(r.started_at)}</td>
                 <td>{o.length ? <span className={'pill ' + (d === o.length ? 'ok' : 'warn')}>{d}/{o.length}</span> : <span className="muted">—</span>}</td>
                 <td className="num">{brl(mrr(r.id))}</td>
-                <td><PayCheck st={pay.state(r.id)} onToggle={(p) => pay.toggle(r, p)} /></td>
+                <td><PayChecks pay={pay} client={r} /></td>
               </tr>
             );
           })}</tbody>
@@ -210,7 +210,7 @@ export function ClientPage({ business, client, contracts, lookups, reload, go, b
           <div><span>Cliente desde</span><b>{dateBR(c.started_at) || '—'}</b></div>
           <div><span>Mensal</span><b>{brl(mrr)}</b></div>
           <div><span>Status</span><b className={c.status === 'ativo' ? 'pos' : ''}>{c.status === 'ativo' ? 'Ativo' : 'Inativo'}</b></div>
-          {pay.state(c.id) && <div><span>Pagamento do mês</span><PayCheck st={pay.state(c.id)} onToggle={(p) => pay.toggle(c, p)} /></div>}
+          {pay.items(c.id).length > 0 && <div><span>Pagamento do mês</span><PayChecks pay={pay} client={c} /></div>}
           <div className="row-gap"><button className="btn ghost" onClick={() => setEdit(true)}>Editar</button><button className="btn danger" onClick={() => setDel(true)}>Excluir</button></div>
         </div>
       </div>
@@ -355,25 +355,20 @@ export function usePayments(businessId, contracts, month) {
   useEffect(() => { reload(); }, [businessId]);
   const monthly = (clientId) => (contracts || []).filter((c) => c.client_id === clientId && c.status === 'ativo' && c.recurrence === 'mensal');
   const charge = (c) => (txs || []).find((t) => t.type === 'receita' && t.contract_id === c.id && t.due_date.startsWith(month));
-  const state = (clientId) => {
-    const cs = monthly(clientId);
-    if (!cs.length) return null;
-    const paid = cs.filter((c) => charge(c)?.status === 'pago').length;
-    const value = cs.reduce((s, c) => s + Number(c.value), 0);
-    const due = cs.map((c) => charge(c)?.due_date).filter(Boolean).sort()[0] || dueOf(month, Math.min(...cs.map((c) => c.due_day || 10)));
-    return { status: paid === cs.length ? 'pago' : paid ? 'parcial' : 'aberto', value, due, paidAt: cs.map((c) => charge(c)?.paid_at).find(Boolean) };
-  };
-  const toggle = async (client, pay) => {
-    for (const c of monthly(client.id)) {
-      const t = charge(c);
-      if (pay) {
-        if (t) { if (t.status !== 'pago') await save('transactions', { id: t.id, status: 'pago', paid_at: today() }); }
-        else await save('transactions', { business_id: businessId, type: 'receita', category: 'Mensalidade', description: `Mensalidade · ${client.name}`, amount: c.value, due_date: dueOf(month, c.due_day), status: 'pago', paid_at: today(), recurrence: 'unica', client_id: client.id, contract_id: c.id });
-      } else if (t) await save('transactions', { id: t.id, status: 'previsto', paid_at: null });
-    }
+  // Um item por contrato mensal ativo do cliente
+  const items = (clientId) => monthly(clientId).map((c) => {
+    const t = charge(c);
+    return { contract: c, status: t?.status === 'pago' ? 'pago' : 'aberto', value: Number(c.value), due: t?.due_date || dueOf(month, c.due_day), paidAt: t?.paid_at };
+  });
+  const toggle = async (client, c, pay) => {
+    const t = charge(c);
+    if (pay) {
+      if (t) { if (t.status !== 'pago') await save('transactions', { id: t.id, status: 'pago', paid_at: today() }); }
+      else await save('transactions', { business_id: businessId, type: 'receita', category: 'Mensalidade', description: `Mensalidade · ${client.name} · ${c.title.trim()}`, amount: c.value, due_date: dueOf(month, c.due_day), status: 'pago', paid_at: today(), recurrence: 'unica', client_id: client.id, contract_id: c.id });
+    } else if (t) await save('transactions', { id: t.id, status: 'previsto', paid_at: null });
     await reload();
   };
-  return { state, toggle, ready: !!txs };
+  return { items, toggle, ready: !!txs };
 }
 
 export function PayCheck({ st, onToggle, compact }) {
@@ -391,13 +386,24 @@ export function PayCheck({ st, onToggle, compact }) {
   );
 }
 
+export function PayChecks({ pay, client, showValue }) {
+  const its = pay.items(client.id);
+  if (!its.length) return <span className="muted small">Sem contrato mensal</span>;
+  return <div className="paychecks">{its.map((it) => (
+    <div key={it.contract.id} className="paycheck-row">
+      {(showValue || its.length > 1) && <span className="muted small">{its.length > 1 ? `${it.contract.title.trim()} · ` : ''}{brl(it.value)}</span>}
+      <PayCheck st={it} onToggle={(p) => pay.toggle(client, it.contract, p)} />
+    </div>
+  ))}</div>;
+}
+
 export function PaymentsPanel({ business, clients, contracts }) {
   const [month, setMonth] = useState(today().slice(0, 7));
   const pay = usePayments(business.id, contracts, month);
-  const rows = (clients || []).filter((c) => c.status === 'ativo').map((c) => ({ c, st: pay.state(c.id) })).filter((x) => x.st)
-    .sort((a, b) => (a.st.status === 'pago') - (b.st.status === 'pago') || a.st.due.localeCompare(b.st.due));
-  const total = rows.reduce((s, x) => s + x.st.value, 0);
-  const got = rows.filter((x) => x.st.status === 'pago').reduce((s, x) => s + x.st.value, 0);
+  const rows = (clients || []).filter((c) => c.status === 'ativo').flatMap((c) => pay.items(c.id).map((it) => ({ c, it })))
+    .sort((a, b) => (a.it.status === 'pago') - (b.it.status === 'pago') || a.it.due.localeCompare(b.it.due));
+  const total = rows.reduce((s, x) => s + x.it.value, 0);
+  const got = rows.filter((x) => x.it.status === 'pago').reduce((s, x) => s + x.it.value, 0);
   return (
     <section className="panel">
       <div className="panel-head">
@@ -406,8 +412,8 @@ export function PaymentsPanel({ business, clients, contracts }) {
       </div>
       {total > 0 && <div className="mx"><Progress value={got} target={total} color="var(--green)" /></div>}
       {!pay.ready ? <p className="muted pad">Carregando…</p> : rows.length === 0 ? <p className="muted pad">Nenhum cliente com contrato mensal ativo.</p> : (
-        <ul className="ops pay-list">{rows.map(({ c, st }) => (
-          <li key={c.id}><span><b>{c.name}</b><br /><small className="muted">{brl(st.value)}</small></span><PayCheck st={st} onToggle={(p) => pay.toggle(c, p)} /></li>
+        <ul className="ops pay-list">{rows.map(({ c, it }) => (
+          <li key={it.contract.id}><span><b>{c.name}</b><br /><small className="muted">{it.contract.title.trim()} · {brl(it.value)}</small></span><PayCheck st={it} onToggle={(p) => pay.toggle(c, it.contract, p)} /></li>
         ))}</ul>
       )}
     </section>
