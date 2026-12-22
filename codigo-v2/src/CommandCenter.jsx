@@ -16,8 +16,9 @@ export function useGreeting(name = 'Leonardo Almeida') {
 }
 
 export default function CommandCenter({ businesses: all, go, onNew, theme }) {
-  // O Centro de Comando trabalha com todos os negócios, exceto infoprodutos (que têm o painel próprio)
-  const businesses = useMemo(() => all.filter((b) => b.kind !== 'infoproduto'), [all]);
+  // Os números incluem todos os negócios (infoprodutos também). No mapa, em "Todos",
+  // as vendas de infoprodutos ficam de fora: elas aparecem ao selecionar Infoprodutos ou na aba própria.
+  const businesses = all;
   const greeting = useGreeting();
   const [tab, setTab] = useState('geral');
   const [period, setPeriod] = useState('mes');
@@ -35,14 +36,14 @@ export default function CommandCenter({ businesses: all, go, onNew, theme }) {
     const lo = from < months[0].from ? from : months[0].from;
     const ahead = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
     const hi = [to, months[5].to, ahead].sort().pop();
-    const ids = new Set(businesses.map((b) => b.id));
-    transactionsBetween(lo, hi)
-      .then((txs) => !off && setData({ txs: txs.filter((x) => ids.has(x.business_id)), utm: [], countries: [] }))
+    const hasAuto = businesses.some((b) => b.auto_source === 'utmify');
+    Promise.all([transactionsBetween(lo, hi), hasAuto ? utmifyBetween(lo, hi) : [], hasAuto ? utmifyCountries(from, to) : []])
+      .then(([txs, utm, countries]) => !off && setData({ txs, utm, countries }))
       .catch((e) => !off && setData({ error: e.message }));
     return () => { off = true; };
   }, [from, to, businesses, tick]);
   useEffect(() => { const t = setInterval(() => setFeedIdx((i) => i + 1), 3500); return () => clearInterval(t); }, []);
-  useEffect(() => { const ids = new Set(businesses.map((b) => b.id)); list('clients').then((r) => setClients(r.filter((c) => ids.has(c.business_id)))).catch(() => {}); }, [businesses]);
+  useEffect(() => { list('clients').then(setClients).catch(() => {}); }, [businesses]);
 
   const sel = tab === 'geral' ? null : businesses.find((b) => b.id === tab) || null;
   if (data?.error) return <p className="error">Erro ao carregar: {data.error}</p>;
@@ -59,7 +60,7 @@ export default function CommandCenter({ businesses: all, go, onNew, theme }) {
 
   // Pontos no globo: vendas (UTMify) e clientes ativos
   const points = [];
-  if (ok && (!sel || sel.auto_source)) data.countries.forEach((c) => points.push({ country: c.country, n: c.orders, kind: 'venda' }));
+  if (ok && sel?.auto_source) data.countries.forEach((c) => points.push({ country: c.country, n: c.orders, kind: 'venda' }));
   const cc = {};
   clients.filter((c) => c.status === 'ativo' && (!sel || c.business_id === sel.id)).forEach((c) => { cc[c.country] = (cc[c.country] || 0) + 1; });
   Object.entries(cc).forEach(([country, n]) => points.push({ country, n, kind: 'cliente' }));
@@ -71,7 +72,7 @@ export default function CommandCenter({ businesses: all, go, onNew, theme }) {
   mix.forEach((x) => { x.p = mixTot ? x.v / mixTot : 0; });
   const feed = [];
   if (ok) {
-    if (!sel || sel.auto_source) data.countries.forEach((c) => feed.push({ key: 'v' + c.country, color: 'var(--cyan)', text: `${countryLabel(c.country)} · ${c.orders} venda${c.orders > 1 ? 's' : ''} no período` }));
+    if (sel?.auto_source) data.countries.forEach((c) => feed.push({ key: 'v' + c.country, color: 'var(--cyan)', text: `${countryLabel(c.country)} · ${c.orders} venda${c.orders > 1 ? 's' : ''} no período` }));
     data.txs.filter((x) => x.status === 'pago' && x.type === 'receita' && x.due_date >= from && x.due_date <= to && (!sel || x.business_id === sel.id)).slice(-6).reverse()
       .forEach((x) => feed.push({ key: 't' + x.id, color: biz(x.business_id)?.color, text: `${biz(x.business_id)?.name} · recebido ${brl(x.amount)}` }));
     clients.filter((c) => c.started_at && c.started_at >= from && (!sel || c.business_id === sel.id))
