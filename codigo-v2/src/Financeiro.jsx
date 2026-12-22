@@ -356,8 +356,8 @@ export function ClientRanking({ scope, clients = [], curM, prevM, months24, paid
   );
 }
 
-export function InfoRanking({ curM }) {
-  const from = `${curM[0]}-01`, to = monthEnd(curM[curM.length - 1]);
+export function InfoRanking({ curM, from: f, to: t }) {
+  const from = f || `${curM[0]}-01`, to = t || monthEnd(curM[curM.length - 1]);
   const [data, setData] = useState(null);
   useEffect(() => { Promise.all([utmifyBreakdown('country', from, to), utmifyBreakdown('product', from, to)]).then(([c, p]) => setData({ c, p })); }, [from, to]);
   const Table = ({ title, rows, label }) => {

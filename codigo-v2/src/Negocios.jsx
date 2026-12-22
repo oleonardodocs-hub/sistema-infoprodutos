@@ -5,6 +5,7 @@ import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend, MonthBills } from './parts.jsx';
 import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
 import { FinDash, InfoRanking } from './Financeiro.jsx';
+import { InfoHero, useDateWindow } from './CommandCenter.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel, addMonths } from './config.js';
 
 const thisMonth = () => today().slice(0, 7);
@@ -197,7 +198,8 @@ function Ativos({ business, lookups, reload }) {
     ]} />;
 }
 
-export function InfoprodutoPage({ business, tab, go, onSettings, businesses }) {
+export function InfoprodutoPage({ business, tab, go, onSettings, businesses, theme }) {
+  const win = useDateWindow('7');
   const TABS = [['visao', 'Visão geral'], ['produtos', 'Produtos'], ['financeiro', 'Financeiro'], ['metas', 'Metas']];
   const active = TABS.some(([k]) => k === tab) ? tab : 'visao';
   const n = useBizNumbers(business);
@@ -213,6 +215,10 @@ export function InfoprodutoPage({ business, tab, go, onSettings, businesses }) {
       {active === 'visao' && (!n ? <p className="muted">Carregando…</p> : (
         <>
           {!business.auto_source && <p className="note">Ative "Receber vendas da UTMify" em Configurar para os números entrarem sozinhos.</p>}
+          {win.bar}
+          <InfoHero business={business} theme={theme} win={win} />
+          <InfoRanking from={win.from} to={win.to} />
+          <h2 className="sec-title">Análise mensal</h2>
           <FinDash businesses={businesses} scope={business} go={go}
             extraKpis={<div className="kpis small">
               <Kpi label="Investimento em anúncios · mês" value={brl(n.mo.ads)} sub="UTMify" tone="cost" />
@@ -221,7 +227,7 @@ export function InfoprodutoPage({ business, tab, go, onSettings, businesses }) {
                 {get(m, 'faturamento') > 0 && <Progress value={n.mo.receita} target={get(m, 'faturamento')} color="var(--green)" />}
               </Kpi>
             </div>}
-            ranking={(ctx) => <InfoRanking {...ctx} />} />
+          />
         </>
       ))}
       {active === 'produtos' && (

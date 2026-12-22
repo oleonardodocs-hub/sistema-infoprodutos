@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { list, transactionsBetween, utmifyBetween, utmifyCountries, save } from './db.js';
+import { list, transactionsBetween, utmifyBetween, utmifyCountries, utmifyBreakdown, save } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Bars, Legend, CountMoney, useCountUp, usePayDialog } from './parts.jsx';
 import { PERIODS, periodRange, lastMonths, brl, brlShort, pct, dateBR, today, countryLabel } from './config.js';
@@ -7,7 +7,18 @@ import WorldMap from './WorldMap.jsx';
 
 export const bizRoute = (b) => (b.kind === 'agencia' ? 'agencia' : b.kind === 'infoproduto' ? 'infoproduto' : `negocios/${b.id}`);
 
-export default function CommandCenter({ businesses, go, onNew, theme }) {
+// Saudação conforme o horário de São Paulo
+export function useGreeting(name = 'Leonardo Almeida') {
+  const calc = () => { const h = new Date(Date.now() - 3 * 3600e3).getUTCHours(); return h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite'; };
+  const [g, setG] = useState(calc);
+  useEffect(() => { const t = setInterval(() => setG(calc()), 60e3); return () => clearInterval(t); }, []);
+  return `${g}, ${name}`;
+}
+
+export default function CommandCenter({ businesses: all, go, onNew, theme }) {
+  // O Centro de Comando trabalha com todos os negócios, exceto infoprodutos (que têm o painel próprio)
+  const businesses = useMemo(() => all.filter((b) => b.kind !== 'infoproduto'), [all]);
+  const greeting = useGreeting();
   const [tab, setTab] = useState('geral');
   const [period, setPeriod] = useState('mes');
   const [data, setData] = useState(null);
@@ -24,14 +35,14 @@ export default function CommandCenter({ businesses, go, onNew, theme }) {
     const lo = from < months[0].from ? from : months[0].from;
     const ahead = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
     const hi = [to, months[5].to, ahead].sort().pop();
-    const hasAuto = businesses.some((b) => b.auto_source === 'utmify');
-    Promise.all([transactionsBetween(lo, hi), hasAuto ? utmifyBetween(lo, hi) : [], hasAuto ? utmifyCountries(from, to) : []])
-      .then(([txs, utm, countries]) => !off && setData({ txs, utm, countries }))
+    const ids = new Set(businesses.map((b) => b.id));
+    transactionsBetween(lo, hi)
+      .then((txs) => !off && setData({ txs: txs.filter((x) => ids.has(x.business_id)), utm: [], countries: [] }))
       .catch((e) => !off && setData({ error: e.message }));
     return () => { off = true; };
   }, [from, to, businesses, tick]);
   useEffect(() => { const t = setInterval(() => setFeedIdx((i) => i + 1), 3500); return () => clearInterval(t); }, []);
-  useEffect(() => { list('clients').then(setClients).catch(() => {}); }, [businesses]);
+  useEffect(() => { const ids = new Set(businesses.map((b) => b.id)); list('clients').then((r) => setClients(r.filter((c) => ids.has(c.business_id)))).catch(() => {}); }, [businesses]);
 
   const sel = tab === 'geral' ? null : businesses.find((b) => b.id === tab) || null;
   if (data?.error) return <p className="error">Erro ao carregar: {data.error}</p>;
@@ -87,8 +98,12 @@ export default function CommandCenter({ businesses, go, onNew, theme }) {
         <>
           <section className="hero">
             <WorldMap points={points} theme={theme} />
+            <div className="hero-greet"><h1>{greeting}</h1><p className="muted">Seus negócios em tempo real</p></div>
             <div className="hero-left glass">
-              <p className="eyebrow">{sel ? sel.name : 'Visão geral'}</p>
+              <select className="hero-pick" value={sel ? sel.id : 'geral'} onChange={(e) => setTab(e.target.value)} aria-label="Negócio">
+                <option value="geral">Todos os negócios</option>
+                {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
               <span className="hero-label">Faturamento · {dateBR(from).slice(0, 5)} a {dateBR(to).slice(0, 5)}</span>
               <strong className="hero-num"><CountMoney value={m.receita} /></strong>
               <span className="hero-sub">{brl(m.aReceber)} a receber</span>
@@ -162,11 +177,111 @@ export default function CommandCenter({ businesses, go, onNew, theme }) {
   );
 }
 
-function GlassKpi({ label, value, sub, tone, icon }) {
+function GlassKpi({ label, value, text, sub, tone, icon }) {
   return (
     <div className={'gkpi ' + tone}>
       <span className="gkpi-ic">{icon}</span>
-      <div><span className="kpi-label">{label}</span><strong><CountMoney value={value} /></strong><small>{sub}</small></div>
+      <div><span className="kpi-label">{label}</span><strong>{text ?? <CountMoney value={value} />}</strong><small>{sub}</small></div>
     </div>
   );
 }
+
+// ---------- Painel do infoproduto: mapa + janelas de data ----------
+const addDays = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n)).toISOString().slice(0, 10);
+export const WINDOWS = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7', '7 dias'], ['14', '14 dias'], ['28', '28 dias'], ['custom', 'Personalizado']];
+
+export function useDateWindow(initial = '7') {
+  const t = today();
+  const [w, setW] = useState(initial);
+  const [days, setDays] = useState(20);
+  const [cf, setCf] = useState(addDays(t, -19));
+  const [ct, setCt] = useState(t);
+  let range;
+  if (w === 'hoje') range = [t, t];
+  else if (w === 'ontem') range = [addDays(t, -1), addDays(t, -1)];
+  else if (w === 'custom') range = cf <= ct ? [cf, ct] : [ct, cf];
+  else range = [addDays(t, -(Number(w) - 1)), t];
+  const pickDays = (n) => { const v = Math.max(1, Math.min(730, Number(n) || 1)); setDays(v); setCf(addDays(t, -(v - 1))); setCt(t); };
+  const bar = (
+    <div className="win-bar">
+      <nav className="tabs" aria-label="Janela de datas">
+        {WINDOWS.map(([k, l]) => <button key={k} className={w === k ? 'on' : ''} onClick={() => setW(k)}>{l}</button>)}
+      </nav>
+      {w === 'custom' && (
+        <div className="win-custom">
+          <label>Últimos <input type="number" min="1" max="730" value={days} onChange={(e) => pickDays(e.target.value)} /> dias</label>
+          <span className="muted">ou</span>
+          <label>De <input type="date" value={cf} max={t} onChange={(e) => setCf(e.target.value)} /></label>
+          <label>até <input type="date" value={ct} max={t} onChange={(e) => setCt(e.target.value)} /></label>
+        </div>
+      )}
+    </div>
+  );
+  const label = range[0] === range[1] ? dateBR(range[0]) : `${dateBR(range[0])} a ${dateBR(range[1])}`;
+  return { from: range[0], to: range[1], bar, label };
+}
+
+export function InfoHero({ business, theme, win }) {
+  const { from, to, label } = win;
+  const [data, setData] = useState(null);
+  const [feedIdx, setFeedIdx] = useState(0);
+  const [prod, setProd] = useState('todos');
+  useEffect(() => {
+    let off = false;
+    setData(null);
+    Promise.all([transactionsBetween(from, to, business.id), business.auto_source ? utmifyBetween(from, to) : [], utmifyCountries(from, to), utmifyBreakdown('product', from, to)])
+      .then(([txs, utm, countries, products]) => !off && setData({ txs, utm, countries, products }))
+      .catch((e) => !off && setData({ error: e.message }));
+    return () => { off = true; };
+  }, [from, to, business.id, business.auto_source]);
+  useEffect(() => { const t = setInterval(() => setFeedIdx((i) => i + 1), 3500); return () => clearInterval(t); }, []);
+  if (!data) return <section className="hero"><WorldMap points={[]} theme={theme} /><div className="hero-left glass"><span className="muted">Carregando…</span></div></section>;
+  if (data.error) return <p className="error">Erro ao carregar: {data.error}</p>;
+
+  const m = summarize([business], data.txs, data.utm, today()).by[business.id];
+  const orders = data.utm.reduce((s, r) => s + (Number(r.orders_approved) || 0), 0);
+  const roas = m.ads ? m.receita / m.ads : 0;
+  const points = data.countries.map((c) => ({ country: c.country, n: c.orders, kind: 'venda' }));
+  const prods = data.products.filter((p) => p.revenue > 0 || p.orders > 0);
+  const p = prods.find((x) => x.key === prod);
+  const totRev = prods.reduce((s, x) => s + x.revenue, 0);
+  const top = prods.slice().sort((a, b) => b.revenue - a.revenue).slice(0, 4);
+  const feed = [
+    ...data.countries.map((c) => ({ key: 'c' + c.country, color: 'var(--cyan)', text: `${countryLabel(c.country)} · ${c.orders} venda${c.orders > 1 ? 's' : ''}` })),
+    ...prods.slice(0, 6).map((x) => ({ key: 'p' + x.key, color: business.color, text: `${x.key} · ${x.orders} venda${x.orders > 1 ? 's' : ''}` })),
+  ];
+  return (
+    <section className="hero">
+      <WorldMap points={points} theme={theme} />
+      <div className="hero-left glass">
+        <select className="hero-pick" value={p ? prod : 'todos'} onChange={(e) => setProd(e.target.value)} aria-label="Produto">
+          <option value="todos">Todos os produtos</option>
+          {prods.map((x) => <option key={x.key} value={x.key}>{x.key}</option>)}
+        </select>
+        <span className="hero-label">Faturamento · {label}</span>
+        <strong className="hero-num"><CountMoney value={p ? p.revenue : m.receita} /></strong>
+        <span className="hero-sub">{p ? `${p.orders} venda${p.orders === 1 ? '' : 's'} · ${pct(totRev ? p.revenue / totRev : 0)} do total` : `${orders} venda${orders === 1 ? '' : 's'} aprovada${orders === 1 ? '' : 's'}`}</span>
+        {!p && top.length > 0 && (
+          <>
+            <span className="hero-label mt">Participação por produto</span>
+            <div className="mix">{top.map((x, i) => <i key={x.key} style={{ width: `${(x.revenue / totRev) * 100}%`, background: MIXC[i] }} title={x.key} />)}</div>
+            <ul className="mix-list">{top.map((x, i) => <li key={x.key}><i className="dot" style={{ background: MIXC[i] }} /><span className="clip">{x.key}</span><b>{pct(x.revenue / totRev)}</b></li>)}</ul>
+          </>
+        )}
+      </div>
+      <div className="hero-feed glass">
+        <span className="hero-label"><i className="live" />Vendas no período</span>
+        <ul>{(feed.length > 4 ? [...feed, ...feed].slice(feedIdx % feed.length, (feedIdx % feed.length) + 4) : feed).map((f, i) => (
+          <li key={f.key + (feed.length > 4 ? feedIdx : '')} style={{ animationDelay: `${i * 0.08}s` }}><i className="dot" style={{ background: f.color }} /><span>{f.text}</span></li>
+        ))}{!feed.length && <li className="muted">Sem vendas no período</li>}</ul>
+      </div>
+      <div className="hero-kpis">
+        <GlassKpi label="Investimento em anúncios" value={m.ads} sub="UTMify" tone="cost" icon="↘" />
+        <GlassKpi label="ROAS" text={m.ads ? roas.toFixed(2).replace('.', ',') : '—'} sub="faturamento ÷ anúncios" tone="rev" icon="↗" />
+        <GlassKpi label="Lucro" value={m.lucro} sub={`Margem ${pct(m.margem)}`} tone={m.lucro >= 0 ? 'pos' : 'neg'} icon="◆" />
+        <GlassKpi label="Custo por venda" value={orders ? m.ads / orders : 0} sub={`${orders} venda${orders === 1 ? '' : 's'}`} tone="warn" icon="▣" />
+      </div>
+    </section>
+  );
+}
+const MIXC = ['var(--cyan)', 'var(--blue)', '#a78bfa', 'var(--amber)'];
