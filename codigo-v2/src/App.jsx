@@ -195,7 +195,7 @@ export default function App() {
     <div className="app">
       <button className="burger" onClick={() => setMenu(!menu)} aria-label="Menu">☰</button>
       <aside className={'side' + (menu ? ' open' : '')}>
-        <div className="brand"><img src="../logo.png" alt="" onError={(e) => (e.target.style.display = 'none')} /><span>Gestão</span></div>
+        <div className="brand"><img src="../logo.png" alt="" onError={(e) => (e.target.style.display = 'none')} /><span>Nexxt Tech</span></div>
         <nav>
           <NavLink to="" on={!seg}><span className="ic">◎</span>Centro de Comando</NavLink>
           <NavLink to="financeiro" on={seg === 'financeiro'}><span className="ic">$</span>Financeiro</NavLink>
