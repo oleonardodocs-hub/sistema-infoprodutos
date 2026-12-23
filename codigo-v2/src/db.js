@@ -6,7 +6,7 @@ const KEY = 'sb_publishable_ErkLvJRlI1gt2Kb0041mxQ_6XEV1wz-';
 
 export const sb = createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions', 'goals'];
+export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions', 'goals', 'products'];
 
 function fail(error) {
   if (error) throw new Error(error.message);
@@ -81,4 +81,14 @@ export async function utmifyBreakdown(dimension, from, to) {
   const map = {};
   for (const r of data) { const m = (map[r.key] ||= { key: r.key, orders: 0, revenue: 0 }); m.orders += r.orders || 0; m.revenue += Number(r.revenue || 0); }
   return Object.values(map).sort((a, b) => b.orders - a.orders);
+}
+
+export async function getSetting(key) {
+  const { data, error } = await sb.from('app_settings').select('value').eq('key', key).maybeSingle();
+  fail(error);
+  return data?.value ?? null;
+}
+export async function setSetting(key, value) {
+  const { error } = await sb.from('app_settings').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  fail(error);
 }

@@ -185,7 +185,7 @@ export default function App() {
   if (!loaded) page = <p className="muted">Carregando…</p>;
   else if (seg === 'financeiro') page = <Financeiro businesses={businesses} tab={a} go={go} />;
   else if (seg === 'agencia') page = agencia ? <Agencia business={agencia} tab={a} sub={b} go={go} businesses={businesses} onSettings={(silent) => (silent === true ? load() : setForm(agencia))} /> : <Setup kind="agencia" onCreate={() => createKind('agencia')} />;
-  else if (seg === 'infoproduto') page = info ? <InfoprodutoPage business={info} tab={a} go={go} businesses={businesses} theme={theme} onSettings={() => setForm(info)} /> : <Setup kind="infoproduto" onCreate={() => createKind('infoproduto')} />;
+  else if (seg === 'infoproduto') page = info ? <InfoprodutoPage business={info} tab={a} sub={b} go={go} businesses={businesses} theme={theme} onSettings={() => setForm(info)} /> : <Setup kind="infoproduto" onCreate={() => createKind('infoproduto')} />;
   else if (seg === 'negocios' && negocio) page = <NegocioPage key={negocio.id} business={negocio} tab={b} sub={c} go={go} businesses={businesses} onSettings={() => setForm(negocio)} />;
   else if (seg === 'negocios') page = <NegociosList businesses={businesses} go={go} onNew={() => setForm({ kind: 'outros' })} />;
   else if (seg === 'config') page = <Settings email={session.user.email} />;

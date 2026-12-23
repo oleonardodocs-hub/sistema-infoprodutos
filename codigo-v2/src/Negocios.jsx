@@ -5,6 +5,7 @@ import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Progress, Tabs, Tasks, Funil, GoalsEditor, useGoals, Mensalidades, Ledger, Bars, Legend, MonthBills } from './parts.jsx';
 import { ClientsList, ClientPage, Contratos } from './Clientes.jsx';
 import { FinDash, InfoRanking } from './Financeiro.jsx';
+import Produtos from './Produtos.jsx';
 import { InfoHero, useDateWindow } from './CommandCenter.jsx';
 import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, countryLabel, addMonths } from './config.js';
 
@@ -198,7 +199,7 @@ function Ativos({ business, lookups, reload }) {
     ]} />;
 }
 
-export function InfoprodutoPage({ business, tab, go, onSettings, businesses, theme }) {
+export function InfoprodutoPage({ business, tab, sub, go, onSettings, businesses, theme }) {
   const win = useDateWindow('7');
   const TABS = [['visao', 'Visão geral'], ['produtos', 'Produtos'], ['financeiro', 'Financeiro'], ['metas', 'Metas']];
   const active = TABS.some(([k]) => k === tab) ? tab : 'visao';
@@ -230,13 +231,7 @@ export function InfoprodutoPage({ business, tab, go, onSettings, businesses, the
           />
         </>
       ))}
-      {active === 'produtos' && (
-        <section className="panel pad">
-          <h2>Produtos</h2>
-          <p className="muted">Os produtos, BMs e o Dashboard Sales continuam no sistema atual enquanto redesenhamos este módulo.</p>
-          <a className="btn" href="../#produtos" target="_blank" rel="noreferrer">Abrir produtos no sistema atual</a>
-        </section>
-      )}
+      {active === 'produtos' && <Produtos business={business} sub={sub} go={go} />}
       {active === 'financeiro' && <Ledger businessId={business.id} businesses={businesses} auto={business.auto_source} />}
       {active === 'metas' && <GoalsEditor businessId={business.id} metrics={['faturamento', 'lucro']} />}
     </div>
