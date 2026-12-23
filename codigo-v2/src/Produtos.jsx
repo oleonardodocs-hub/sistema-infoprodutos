@@ -13,11 +13,11 @@ const STEPS = [
   ['produto', 'Produto', 'Dados, preço e links'],
   ['bumps', 'Order bumps', 'Ofertas extras no checkout'],
   ['roda', 'Onde roda', 'Perfil, BM e conta'],
-  ['pagina', 'Página e rastreamento', 'Página, pixel, UTM e token'],
+  ['pagina', 'Pixel e UTM', 'Pixel, UTM e token'],
 ];
 const URLS = ['hotmart_url', 'drive_url', 'app_url', 'sales_url'];
 const EMPTY_BUMP = { name: '', description: '', price: '', hotmart_url: '', drive_url: '' };
-const blank = () => ({ name: '', campaign_code: '', active: false, stage: 'teste', country: '', language: '', currency: 'EUR', price: '', description: '', hotmart_url: '', drive_url: '', app_url: '', bumps: [], profile: '', bm: '', ad_account: '', started_at: '', domain: '', sales_url: '', pixel_id: '', pixel_name: '', utm_pixel: '', token_enc: null });
+const blank = () => ({ name: '', campaign_code: '', active: false, stage: 'teste', country: '', language: '', currency: 'EUR', price: '', description: '', hotmart_url: '', drive_url: '', app_url: '', bumps: [], profile: '', bm: '', ad_account: '', started_at: '', ads_notes: '', domain: '', sales_url: '', pixel_id: '', pixel_name: '', utm_pixel: '', token_enc: null });
 
 const money = (v, cur) => (v === '' || v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: cur }));
 const flag = (c) => (ISO2[c] ? String.fromCodePoint(...[...ISO2[c]].map((x) => 127397 + x.charCodeAt(0))) : '🌐');
@@ -27,10 +27,10 @@ const bumpFilled = (b) => Object.values(b).some((v) => v !== '' && v != null);
 function progress(p, utmSite, tokenNew) {
   const n = (arr) => [arr.filter((v) => v !== '' && v != null).length, arr.length];
   return {
-    produto: n([p.name, p.country, p.language, p.price, p.hotmart_url, p.drive_url, p.app_url]),
+    produto: n([p.name, p.country, p.language, p.price, p.hotmart_url, p.drive_url, p.app_url, p.sales_url]),
     bumps: [p.bumps.filter(bumpFilled).length, 2],
     roda: n([p.profile, p.bm, p.ad_account, p.started_at]),
-    pagina: n([p.domain, p.sales_url, p.pixel_id, p.pixel_name, p.utm_pixel, utmSite, tokenNew || p.token_enc]),
+    pagina: n([p.pixel_id, p.pixel_name, p.utm_pixel, utmSite, tokenNew || p.token_enc]),
   };
 }
 
@@ -198,6 +198,7 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
             </div>
             <h3 className="form-sec">Links</h3>
             <div className="form-grid one">
+              <LinkField label="Página de vendas" value={p.sales_url} onChange={set('sales_url')} />
               <LinkField label="Hotmart (checkout)" value={p.hotmart_url} onChange={set('hotmart_url')} />
               <LinkField label="Google Drive (capa, logo e criativos)" value={p.drive_url} onChange={set('drive_url')} />
               <LinkField label="Aplicativo de entrega ao cliente" value={p.app_url} onChange={set('app_url')} />
@@ -229,15 +230,11 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
               {T('bm', 'BM', { options: known('bm') })}
               {T('ad_account', 'Conta de anúncios', { options: known('ad_account') })}
               {T('started_at', 'Início da campanha', { type: 'date' })}
+              <label className="field full"><span>Descrição</span><textarea rows={5} placeholder="Informações sobre o perfil, a BM ou a campanha" value={p.ads_notes} onChange={(e) => set('ads_notes')(e.target.value)} /></label>
             </div>
           </>}
 
           {step === 'pagina' && <>
-            <h3 className="form-sec">Página de vendas</h3>
-            <div className="form-grid">
-              {T('domain', 'Domínio', { placeholder: 'exemplo.com' })}
-              <LinkField label="Link da página" value={p.sales_url} onChange={set('sales_url')} />
-            </div>
             <h3 className="form-sec">Pixel e UTM</h3>
             <div className="form-grid">
               {T('pixel_name', 'Nome do pixel')}
@@ -310,7 +307,7 @@ function TokenField({ enc, value, onChange, onRemove }) {
   if (!open) return (
     <div className="pe-lock">
       <p className="muted small">{enc ? 'Token salvo e criptografado. ' : ''}Digite a senha mestra do cofre para {enc ? 'ver ou trocar' : 'guardar o token'}. É a mesma dos acessos da Agência.</p>
-      <div className="row-gap start"><input type="password" autoComplete="off" aria-label="Senha mestra" placeholder="Senha mestra" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); unlock(); } }} /><button type="button" className="btn ghost" onClick={unlock}>Desbloquear</button></div>
+      <div className="row-gap start"><input className="mask" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true" aria-label="Senha mestra" placeholder="Senha mestra" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); unlock(); } }} /><button type="button" className="btn ghost" onClick={unlock}>Desbloquear</button></div>
       {err && <p className="error">{err}</p>}
     </div>
   );
@@ -320,7 +317,7 @@ function TokenField({ enc, value, onChange, onRemove }) {
         <button type="button" className="link" onClick={async () => { try { setShown(shown ? '' : await cofre.open(enc)); } catch { setErr('Não foi possível abrir o token.'); } }}>{shown ? 'Ocultar' : 'Ver'}</button>
         <button type="button" className="link red" onClick={() => { setShown(''); onRemove(); }}>Remover</button></div>}
       {shown && <code className="pe-token">{shown}</code>}
-      <label className="field"><span>{enc ? 'Trocar por um novo token' : 'Token'}</span><input type="password" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} /></label>
+      <label className="field"><span>{enc ? 'Trocar por um novo token' : 'Token'}</span><input className="mask" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true" value={value} onChange={(e) => onChange(e.target.value)} /></label>
       <p className="muted small">Criptografado no seu navegador antes de salvar.</p>
       {err && <p className="error">{err}</p>}
     </div>
