@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { list, save, remove, getSetting, setSetting } from './db.js';
+import { list, save, remove, getSetting, setSetting, utmifyItems } from './db.js';
 import { Modal, Confirm } from './ui.jsx';
-import { COUNTRY_OPTS, countryLabel, dateBR, ISO2 } from './config.js';
+import { COUNTRY_OPTS, countryLabel, dateBR, ISO2, brl, brlShort, pct } from './config.js';
+import { WINDOWS, norm, linkOf, salesIndex, productSales } from './vendas.js';
 import * as cofre from './vault.js';
 
 const STAGES = [['teste', 'Em teste'], ['tracao', 'Em tração'], ['validado', 'Validado']];
@@ -16,13 +17,13 @@ const STEPS = [
   ['pagina', 'Pixel e UTM', 'Pixel, UTM e token'],
 ];
 const URLS = ['hotmart_url', 'drive_url', 'app_url', 'sales_url'];
-const EMPTY_BUMP = { name: '', description: '', price: '', hotmart_url: '', drive_url: '' };
-const blank = () => ({ name: '', campaign_code: '', active: false, stage: 'teste', country: '', language: '', currency: 'EUR', price: '', description: '', hotmart_url: '', drive_url: '', app_url: '', bumps: [], profile: '', bm: '', ad_account: '', started_at: '', ads_notes: '', domain: '', sales_url: '', pixel_id: '', pixel_name: '', utm_pixel: '', token_enc: null });
+const EMPTY_BUMP = { name: '', utmify_name: '', description: '', price: '', hotmart_url: '', drive_url: '' };
+const blank = () => ({ name: '', utmify_name: '', campaign_code: '', active: false, stage: 'teste', country: '', language: '', currency: 'EUR', price: '', description: '', hotmart_url: '', drive_url: '', app_url: '', bumps: [], profile: '', bm: '', ad_account: '', started_at: '', ads_notes: '', domain: '', sales_url: '', pixel_id: '', pixel_name: '', utm_pixel: '', token_enc: null });
 
 const money = (v, cur) => (v === '' || v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: cur }));
 const flag = (c) => (ISO2[c] ? String.fromCodePoint(...[...ISO2[c]].map((x) => 127397 + x.charCodeAt(0))) : '🌐');
 const fixUrl = (u) => { const s = (u || '').trim(); return !s ? '' : /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^[a-z]+:\/*/i, ''); };
-const bumpFilled = (b) => Object.values(b).some((v) => v !== '' && v != null);
+const bumpFilled = (b) => Object.entries(b).some(([k, v]) => k !== 'hint' && v !== '' && v != null);
 
 function progress(p, utmSite, tokenNew) {
   const n = (arr) => [arr.filter((v) => v !== '' && v != null).length, arr.length];
@@ -37,46 +38,77 @@ function progress(p, utmSite, tokenNew) {
 export default function Produtos({ business, sub, go }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState('');
+  const [items, setItems] = useState(null);
+  const [win, setWin] = useState('30');
+  const [draft, setDraft] = useState(null);
+  useEffect(() => { utmifyItems().then(setItems).catch((e) => setErr(e.message)); }, []);
   const load = () => list('products', { business_id: business.id }).then(setRows).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [business.id]);
   const home = () => go('infoproduto/produtos');
   const toggle = async (p, active) => { try { await save('products', { id: p.id, active }); await load(); } catch (e) { setErr('Não foi possível mudar o status: ' + e.message); } };
 
   if (err) return <p className="error">{err}</p>;
-  if (!rows) return <p className="muted">Carregando…</p>;
-  const current = sub === 'novo' ? blank() : rows.find((r) => r.id === sub);
-  if (current) return <ProductEditor key={sub} initial={current} rows={rows} business={business} onExit={home} onSaved={async () => { await load(); home(); }} />;
-  return <ProductList rows={rows} onToggle={toggle} onNew={() => go('infoproduto/produtos/novo')} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
+  if (!rows || !items) return <p className="muted">Carregando…</p>;
+  const idx = salesIndex(items, win);
+  const sales = { items, idx, win, setWin };
+  // Nova versão em outro idioma: leva a estrutura e mostra como cada bump vendeu na origem
+  const translate = (p) => {
+    const all = productSales(p, salesIndex(items, 'tudo'));
+    let n = 0;
+    const bumps = p.bumps.map((b) => {
+      if (!(b.name || b.utmify_name)) return { ...EMPTY_BUMP, ...b, hotmart_url: '', drive_url: '' };
+      const v = all.bumps[n++];
+      return { ...EMPTY_BUMP, description: b.description, price: b.price, hint: `${p.language || 'Origem'}: "${v.name}". ${!v.linked ? 'Sem vendas registradas' : `${v.orders} venda${v.orders === 1 ? '' : 's'}${v.rate == null ? '' : `, ${pct(v.rate)} de adesão`}`}. Coloque o nome no novo idioma ou remova para testar outro.` };
+    });
+    setDraft({ ...blank(), from: `Nova versão de "${p.name}"${p.language ? ` (${p.language})` : ''}`, campaign_code: p.campaign_code, currency: p.currency, price: p.price, description: p.description, bumps });
+    go('infoproduto/produtos/novo');
+  };
+  const current = sub === 'novo' ? draft || blank() : rows.find((r) => r.id === sub);
+  if (current) return <ProductEditor key={sub} initial={current} isDraft={sub === 'novo' && !!draft} rows={rows} sales={sales} onTranslate={translate} business={business} onExit={() => { setDraft(null); home(); }} onSaved={async () => { await load(); setDraft(null); home(); }} />;
+  return <ProductList rows={rows} sales={sales} onToggle={toggle} onNew={() => { setDraft(null); go('infoproduto/produtos/novo'); }} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
 }
 
 /* ---------------- Lista ---------------- */
-function ProductList({ rows, onNew, onOpen, onToggle }) {
+function ProductList({ rows, sales, onNew, onOpen, onToggle }) {
   const [f, setF] = useState('todos');
   const shown = rows.filter((r) => f === 'todos' || r.active === (f === 'ativos')).reverse();
+  const linked = new Set(rows.flatMap((r) => [r, ...r.bumps]).map(linkOf));
+  const loose = Object.entries(sales.idx).filter(([k, v]) => v.orders > 0 && !linked.has(k)).map(([, v]) => v).sort((a, b) => b.orders - a.orders);
   return (
     <>
       <div className="toolbar-line pd-bar">
         <div className="seg">
           {[['todos', 'Todos'], ['ativos', 'Ativos'], ['inativos', 'Inativos']].map(([k, l]) => <button key={k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{l}</button>)}
         </div>
+        <WinPick sales={sales} />
         <a className="link" href="../#produtos" target="_blank" rel="noreferrer">Produtos do sistema atual ↗</a>
         <button className="btn" onClick={onNew}>+ Novo produto</button>
       </div>
       <div className="pd-grid">
         {shown.map((p) => (
           <div key={p.id} className="pd-wrap">
-            <button className="pd-open" onClick={() => onOpen(p.id)}><ProductCard p={p} /></button>
+            <button className="pd-open" onClick={() => onOpen(p.id)}><ProductCard p={p} s={productSales(p, sales.idx)} win={sales.win} /></button>
             <Switch on={p.active} label={`Ativar ou desativar ${p.name}`} onChange={(v) => onToggle(p, v)} />
           </div>
         ))}
         {f !== 'inativos' && <button className="pd-card pd-new" onClick={onNew}><i>+</i><b>Criar produto</b><span className="muted small">Produto, order bumps, onde roda e rastreamento</span></button>}
         {f === 'inativos' && !shown.length && <p className="muted">Nenhum produto inativo.</p>}
       </div>
+      {loose.length > 0 && (
+        <details className="panel pd-loose">
+          <summary><b>{loose.length} {loose.length === 1 ? 'item vendido ainda sem' : 'itens vendidos ainda sem'} produto vinculado</b> <span className="muted small">Aparecem na UTMify, mas não estão em nenhum produto daqui</span></summary>
+          <ul className="ops">{loose.map((v) => <li key={v.key}><span>{v.key}</span><span className="nowrap"><b>{v.orders}</b> · {brl(v.revenue)}</span></li>)}</ul>
+        </details>
+      )}
     </>
   );
 }
 
-function ProductCard({ p }) {
+function WinPick({ sales }) {
+  return <div className="seg" role="group" aria-label="Período das vendas">{WINDOWS.map(([k, l]) => <button type="button" key={k} className={sales.win === k ? 'on' : ''} onClick={() => sales.setWin(k)}>{l}</button>)}</div>;
+}
+
+function ProductCard({ p, s, win }) {
   const bumps = p.bumps.filter(bumpFilled).length;
   return (
     <div className={'pd-card' + (p.active ? ' live-on' : '')}>
@@ -94,19 +126,30 @@ function ProductCard({ p }) {
         <div><span>Order bumps</span><strong>{bumps || '—'}</strong></div>
         <div><span>Início</span><strong>{p.started_at ? dateBR(p.started_at).slice(0, 5) : '—'}</strong></div>
       </div>
+      {s && <div className="pd-sales">
+        <small>{win === 'tudo' ? 'Vendas, todo o período' : `Vendas, últimos ${win} dias`}</small>
+        {!s.linked ? <span className="muted small">Nenhuma venda vinculada ainda</span> : (
+          <div className="pd-nums flat">
+            <div><span>Principal</span><strong>{s.main.orders}</strong></div>
+            <div><span>Bumps</span><strong>{s.bumpOrders}{s.main.orders > 0 && s.bumps.length > 0 && <em>{pct(s.bumpOrders / s.main.orders)}</em>}</strong></div>
+            <div><span>Faturamento</span><strong className={s.revenue > 0 ? 'pos' : ''}>{brlShort(s.revenue)}</strong></div>
+          </div>
+        )}
+      </div>}
       <span className="pd-foot">{[p.bm, p.ad_account].filter(Boolean).join(' · ') || 'BM e conta ainda não definidas'}</span>
     </div>
   );
 }
 
 /* ---------------- Criar / editar ---------------- */
-function ProductEditor({ initial, rows, business, onExit, onSaved }) {
+function ProductEditor({ initial, isDraft, rows, sales, onTranslate, business, onExit, onSaved }) {
   const [p, setP] = useState(() => ({ ...blank(), ...Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, v ?? (k === 'token_enc' ? null : '')])) }));
   const [step, setStep] = useState('produto');
+  const steps = p.id ? [...STEPS, ['vendas', 'Vendas', 'Principal e bumps']] : STEPS;
   const [utmSite, setUtmSite] = useState('');
   const [utmOrig, setUtmOrig] = useState('');
   const [token, setToken] = useState('');
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!isDraft);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [leave, setLeave] = useState(null);
@@ -131,7 +174,7 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
 
   const set = (k) => (v) => { setDirty(true); setErr(''); setP((s) => ({ ...s, [k]: v })); };
   const setBump = (i, k, v) => { setDirty(true); setP((s) => ({ ...s, bumps: s.bumps.map((b, j) => (j === i ? { ...b, [k]: v } : b)) })); };
-  const idx = STEPS.findIndex(([k]) => k === step);
+  const idx = steps.findIndex(([k]) => k === step);
   const prog = progress(p, utmSite, token);
   const known = (k) => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   const back = () => (dirty ? setLeave(() => onExit) : onExit());
@@ -142,10 +185,11 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
     if (p.price !== '' && !(Number(p.price) >= 0)) { setStep('produto'); setErr('Preço inválido.'); return; }
     setBusy(true); setErr('');
     try {
-      const row = { ...p, name: p.name.trim(), business_id: business.id };
+      const { from, ...data } = p;
+      const row = { ...data, name: p.name.trim(), business_id: business.id };
       URLS.forEach((k) => { row[k] = fixUrl(row[k]); });
       row.price = row.price === '' ? null : Number(row.price);
-      row.bumps = p.bumps.filter(bumpFilled).map((b) => ({ ...b, price: b.price === '' || b.price == null ? null : Number(b.price), hotmart_url: fixUrl(b.hotmart_url), drive_url: fixUrl(b.drive_url) }));
+      row.bumps = p.bumps.filter(bumpFilled).map(({ hint, ...b }) => ({ ...b, price: b.price === '' || b.price == null ? null : Number(b.price), hotmart_url: fixUrl(b.hotmart_url), drive_url: fixUrl(b.drive_url) }));
       if (token) row.token_enc = await cofre.seal(token.trim());
       if (utmSite.trim() !== utmOrig) await setSetting('utm_site', utmSite.trim());
       await save('products', row);
@@ -159,7 +203,7 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
     <form className="pe" onSubmit={submit} noValidate>
       <button type="button" className="link back" onClick={back}>← Produtos</button>
       <div className="pe-head">
-        <h2 className="big">{p.id ? p.name || 'Produto' : 'Novo produto'}</h2>
+        <h2 className="big">{p.id ? p.name || 'Produto' : 'Novo produto'}{initial.from && <small className="pe-from">{initial.from}</small>}</h2>
         <div className="row-gap">
           {dirty && <span className="muted small">Alterações não salvas</span>}
           <Switch on={p.active} onChange={set('active')} />
@@ -169,12 +213,12 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
       </div>
       {err && <p className="error" role="alert">{err}</p>}
 
-      <div className="pe-steps">
-        {STEPS.map(([k, l, d], i) => {
-          const [a, b] = prog[k]; const full = a >= b;
+      <div className={'pe-steps' + (p.id ? ' five' : '')}>
+        {steps.map(([k, l, d], i) => {
+          const [a, b] = prog[k] || [0, 1]; const full = a >= b;
           return (
             <button type="button" key={k} className={(k === step ? 'on' : '') + (full ? ' full-ok' : '')} aria-current={k === step ? 'step' : undefined} onClick={() => setStep(k)}>
-              <i>{full ? '✓' : i + 1}</i><span><b>{l}</b><small>{d}</small></span>
+              <i>{k === 'vendas' ? '$' : full ? '✓' : i + 1}</i><span><b>{l}</b><small>{d}</small></span>
               <em style={{ width: `${Math.min(100, (a / b) * 100)}%` }} />
             </button>
           );
@@ -187,9 +231,10 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
             <h3 className="form-sec">Identificação</h3>
             <div className="form-grid">
               {T('name', 'Nome do produto *', { full: true, big: true, autoFocus: !p.id, placeholder: 'Nome como aparece na Hotmart' })}
+              <UtmifyPick x={p} sales={sales} onPick={(v) => { set('utmify_name')(v); if (v && !p.name) set('name')(v); }} />
               <label className="field"><span>País</span><select value={p.country} onChange={(e) => set('country')(e.target.value)}><option value="">Selecione…</option>{COUNTRY_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
               {T('language', 'Idioma', { options: LANGS })}
-              {T('campaign_code', 'Código da campanha', { placeholder: 'Ex.: P01', full: true })}
+              {T('campaign_code', 'Código da campanha', { placeholder: 'Ex.: P01. Use o mesmo código em todos os idiomas do produto', full: true })}
               <div className="field full"><span>Fase</span>
                 <div className="pe-stage">{STAGES.map(([k, l]) => <button type="button" key={k} className={'choice s-' + k + (p.stage === k ? ' on' : '')} aria-pressed={p.stage === k} onClick={() => set('stage')(k)}><b>{l}</b><span>{STAGE_HINT[k]}</span></button>)}</div>
               </div>
@@ -214,9 +259,11 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
             {p.bumps.map((b, i) => (
               <div className="pe-bump" key={i}>
                 <div className="pe-bump-head"><b>Order bump {i + 1}{i === 2 && <span className="tag">Teste</span>}</b><button type="button" className="link red" onClick={() => { setDirty(true); setP((s) => ({ ...s, bumps: s.bumps.filter((_, j) => j !== i) })); }}>Remover</button></div>
+                {b.hint && <p className="note pe-hint">{b.hint}</p>}
                 <div className="form-grid">
                   <Text label="Nome" value={b.name} onChange={(v) => setBump(i, 'name', v)} />
                   <Price label="Valor" cur={p.currency} value={b.price} onChange={(v) => setBump(i, 'price', v)} />
+                  <UtmifyPick x={b} sales={sales} onPick={(v) => { setBump(i, 'utmify_name', v); if (v && !b.name) setBump(i, 'name', v); }} />
                   <label className="field full"><span>Descrição</span><textarea rows={2} value={b.description} onChange={(e) => setBump(i, 'description', e.target.value)} /></label>
                   <LinkField label="Link Hotmart" value={b.hotmart_url} onChange={(v) => setBump(i, 'hotmart_url', v)} />
                   <LinkField label="Materiais no Drive" value={b.drive_url} onChange={(v) => setBump(i, 'drive_url', v)} />
@@ -250,9 +297,11 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
             <TokenField enc={p.token_enc} value={token} onChange={(v) => { setDirty(true); setToken(v); }} onRemove={() => { set('token_enc')(null); setToken(''); }} />
           </>}
 
+          {step === 'vendas' && <SalesStep p={p} rows={rows} sales={sales} onTranslate={() => (dirty ? setLeave(() => () => onTranslate(p)) : onTranslate(p))} />}
+
           <div className="pe-nav">
-            {idx > 0 ? <button type="button" className="btn ghost" onClick={() => setStep(STEPS[idx - 1][0])}>Voltar</button> : <span />}
-            {idx < STEPS.length - 1 && <button type="button" className="btn ghost" onClick={() => setStep(STEPS[idx + 1][0])}>Próximo: {STEPS[idx + 1][1]} →</button>}
+            {idx > 0 ? <button type="button" className="btn ghost" onClick={() => setStep(steps[idx - 1][0])}>Voltar</button> : <span />}
+            {idx < steps.length - 1 && <button type="button" className="btn ghost" onClick={() => setStep(steps[idx + 1][0])}>Próximo: {steps[idx + 1][1]} →</button>}
           </div>
         </section>
 
@@ -271,6 +320,64 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
       {del && <Confirm text={`Excluir "${p.name}"? Essa ação não pode ser desfeita.`} onNo={() => setDel(false)}
         onYes={async () => { try { await remove('products', p.id); setDirty(false); await onSaved(); } catch (e) { setDel(false); setErr(e.message); } }} />}
     </form>
+  );
+}
+
+/* ---------------- Vendas do produto e dos bumps ---------------- */
+function SalesStep({ p, rows, sales, onTranslate }) {
+  const s = productSales(p, sales.idx);
+  const code = norm(p.campaign_code);
+  const family = code ? rows.filter((r) => r.id !== p.id && norm(r.campaign_code) === code) : [];
+  const shared = rows.filter((r) => r.id !== p.id).flatMap((r) => [r, ...r.bumps]).map(linkOf);
+  const dup = [p, ...p.bumps].filter((x) => linkOf(x) && shared.includes(linkOf(x)) && sales.idx[linkOf(x)]);
+  return (
+    <>
+      <div className="pv-head"><h3 className="form-sec">Vendas {p.language && `em ${p.language}`}</h3><WinPick sales={sales} /></div>
+      <div className="pv-kpis">
+        <div><span>Produto principal</span><strong>{s.main.orders}</strong><small>{brl(s.main.revenue)}</small></div>
+        <div><span>Order bumps</span><strong>{s.bumpOrders}</strong><small>{brl(s.bumpRevenue)}</small></div>
+        <div><span>Faturamento total</span><strong className={s.revenue > 0 ? 'pos' : ''}>{brl(s.revenue)}</strong><small>{s.revenue ? `${pct(s.bumpRevenue / s.revenue)} vem dos bumps` : 'Sem vendas no período'}</small></div>
+      </div>
+      {!s.main.linked && <p className="note">O produto principal ainda não tem venda vinculada. Se ele já vendeu, escolha o item da UTMify na etapa Produto.</p>}
+      {dup.length > 0 && <p className="note">{dup.map((x) => x.name || x.utmify_name).join(', ')}: vinculado também a outro produto. As mesmas vendas aparecem nos dois.</p>}
+      {s.bumps.length === 0 ? <p className="muted">Nenhum order bump cadastrado neste produto.</p> : (
+        <div className="table-wrap pv-table"><table>
+          <thead><tr><th>Order bump</th><th className="num">Vendas</th><th className="num">Adesão</th><th className="num">Faturamento</th></tr></thead>
+          <tbody>{s.bumps.map((b, i) => (
+            <tr key={i}><td><b>{b.name}</b> {!b.linked ? <span className="pill">Sem venda registrada</span> : b.orders === 0 && <span className="pill warn">Não vendeu no período</span>}</td>
+              <td className="num">{b.orders}</td><td className="num">{b.rate == null ? '—' : pct(b.rate)}</td><td className="num">{brl(b.revenue)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <p className="muted small">Adesão: vendas do bump divididas pelas vendas do principal.</p>
+
+      <div className="pv-head"><h3 className="form-sec">Mesmo produto em outros idiomas</h3><button type="button" className="btn ghost" onClick={onTranslate}>+ Criar em outro idioma</button></div>
+      {family.length === 0 ? <p className="muted">{code ? `Nenhuma outra versão com o código ${p.campaign_code}.` : 'Preencha o código da campanha para ligar as versões deste produto.'}</p> : (
+        <div className="pv-family">{[p, ...family].map((r) => {
+          const v = productSales(r, sales.idx);
+          return (
+            <div key={r.id} className={r.id === p.id ? 'me' : ''}>
+              <b>{flag(r.country)} {r.language || countryLabel(r.country) || r.name}</b><span className="muted small">{v.main.orders} vendas do principal</span>
+              <ul>{v.bumps.map((b, i) => <li key={i}><span>{b.name}</span><b>{b.orders}{b.rate != null && <em>{pct(b.rate)}</em>}</b></li>)}{!v.bumps.length && <li className="muted">Sem order bumps</li>}</ul>
+            </div>
+          );
+        })}</div>
+      )}
+    </>
+  );
+}
+
+function UtmifyPick({ x, sales, onPick }) {
+  const all = Object.values(salesIndex(sales.items, 'tudo')).sort((a, b) => a.key.localeCompare(b.key));
+  const auto = !x.utmify_name && all.find((i) => norm(i.key) === norm(x.name));
+  return (
+    <label className="field full"><span>Item na UTMify {auto && <span className="tag">Reconhecido pelo nome</span>}</span>
+      <select value={x.utmify_name || ''} onChange={(e) => onPick(e.target.value)}>
+        <option value="">{auto ? auto.key : 'Ainda não vendeu, ou reconhecer pelo nome'}</option>
+        {x.utmify_name && !all.some((i) => i.key === x.utmify_name) && <option value={x.utmify_name}>{x.utmify_name}</option>}
+        {all.map((i) => <option key={i.key} value={i.key}>{i.key} ({i.orders})</option>)}
+      </select>
+    </label>
   );
 }
 

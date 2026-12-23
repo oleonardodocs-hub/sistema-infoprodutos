@@ -92,3 +92,14 @@ export async function setSetting(key, value) {
   const { error } = await sb.from('app_settings').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
   fail(error);
 }
+
+// Vendas por item (produto principal e order bumps), dia a dia, vindas da UTMify
+export async function utmifyItems() {
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sb.from('sales_breakdown').select('date,key,orders,revenue').eq('dimension', 'product').order('date', { ascending: false }).order('key').range(i, i + 999);
+    fail(error);
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
