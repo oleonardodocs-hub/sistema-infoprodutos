@@ -578,3 +578,18 @@ tr.sel td { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 @media (max-width: 1100px) { .pe-body { grid-template-columns: 1fr; } .pe-side { position: static; max-width: 360px; } .pe-steps { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 760px) { .pe-steps small { display: none; } .pe-main { padding: 18px 16px; } .pe-stage { grid-template-columns: 1fr; } .pe-side { max-width: none; } .pd-bar .link { order: 3; margin: 0; } .pd-bar .btn { margin-left: auto; } }
 input.mask { -webkit-text-security: disc; }
+
+.pe-main .affix .mini { margin-right: 5px; }
+.mini { display: inline-flex; align-items: center; flex: none; padding: 5px 11px; border-radius: 7px; border: 1px solid var(--line2); background: var(--card2); color: var(--cyan); font-size: 12px; font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.mini:hover { border-color: var(--blue); }
+.mini:disabled, .mini.off { opacity: 0.4; cursor: default; border-color: var(--line2); }
+.mini.ok { color: var(--green); border-color: var(--green); }
+.code-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; color: var(--mut); font-weight: 500; }
+.sw-btn { display: inline-flex; align-items: center; gap: 9px; padding: 7px 13px 7px 9px; border-radius: 10px; border: 1px solid var(--line2); background: var(--card2); color: var(--mut); font-weight: 600; font-size: 13px; cursor: pointer; }
+.sw-btn i { position: relative; width: 34px; height: 20px; border-radius: 20px; background: color-mix(in srgb, var(--mut) 45%, transparent); transition: background 0.15s; }
+.sw-btn i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.sw-btn.on { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, transparent); }
+.sw-btn.on i { background: var(--green); } .sw-btn.on i::after { transform: translateX(14px); }
+.pd-wrap { position: relative; display: grid; }
+.pd-wrap .pd-foot { padding-right: 70px; }
+.pd-wrap > .sw-btn { position: absolute; right: 12px; bottom: 8px; padding: 6px; border: 0; background: none; } .pd-wrap > .sw-btn span { display: none; }

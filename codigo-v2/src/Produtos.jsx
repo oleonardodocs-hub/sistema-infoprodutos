@@ -40,16 +40,17 @@ export default function Produtos({ business, sub, go }) {
   const load = () => list('products', { business_id: business.id }).then(setRows).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [business.id]);
   const home = () => go('infoproduto/produtos');
+  const toggle = async (p, active) => { try { await save('products', { id: p.id, active }); await load(); } catch (e) { setErr('Não foi possível mudar o status: ' + e.message); } };
 
   if (err) return <p className="error">{err}</p>;
   if (!rows) return <p className="muted">Carregando…</p>;
   const current = sub === 'novo' ? blank() : rows.find((r) => r.id === sub);
   if (current) return <ProductEditor key={sub} initial={current} rows={rows} business={business} onExit={home} onSaved={async () => { await load(); home(); }} />;
-  return <ProductList rows={rows} onNew={() => go('infoproduto/produtos/novo')} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
+  return <ProductList rows={rows} onToggle={toggle} onNew={() => go('infoproduto/produtos/novo')} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
 }
 
 /* ---------------- Lista ---------------- */
-function ProductList({ rows, onNew, onOpen }) {
+function ProductList({ rows, onNew, onOpen, onToggle }) {
   const [f, setF] = useState('todos');
   const shown = rows.filter((r) => f === 'todos' || r.active === (f === 'ativos')).reverse();
   return (
@@ -62,7 +63,12 @@ function ProductList({ rows, onNew, onOpen }) {
         <button className="btn" onClick={onNew}>+ Novo produto</button>
       </div>
       <div className="pd-grid">
-        {shown.map((p) => <button key={p.id} className="pd-open" onClick={() => onOpen(p.id)}><ProductCard p={p} /></button>)}
+        {shown.map((p) => (
+          <div key={p.id} className="pd-wrap">
+            <button className="pd-open" onClick={() => onOpen(p.id)}><ProductCard p={p} /></button>
+            <Switch on={p.active} label={`Ativar ou desativar ${p.name}`} onChange={(v) => onToggle(p, v)} />
+          </div>
+        ))}
         {f !== 'inativos' && <button className="pd-card pd-new" onClick={onNew}><i>+</i><b>Criar produto</b><span className="muted small">Produto, order bumps, onde roda e rastreamento</span></button>}
         {f === 'inativos' && !shown.length && <p className="muted">Nenhum produto inativo.</p>}
       </div>
@@ -156,6 +162,7 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
         <h2 className="big">{p.id ? p.name || 'Produto' : 'Novo produto'}</h2>
         <div className="row-gap">
           {dirty && <span className="muted small">Alterações não salvas</span>}
+          <Switch on={p.active} onChange={set('active')} />
           {p.id && <button type="button" className="btn danger" onClick={() => setDel(true)}>Excluir</button>}
           <button className="btn" disabled={busy}>{busy ? 'Salvando…' : 'Salvar produto'}</button>
         </div>
@@ -182,10 +189,7 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
               {T('name', 'Nome do produto *', { full: true, big: true, autoFocus: !p.id, placeholder: 'Nome como aparece na Hotmart' })}
               <label className="field"><span>País</span><select value={p.country} onChange={(e) => set('country')(e.target.value)}><option value="">Selecione…</option>{COUNTRY_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
               {T('language', 'Idioma', { options: LANGS })}
-              {T('campaign_code', 'Código da campanha', { placeholder: 'Ex.: P01' })}
-              <div className="field"><span>Status</span>
-                <div className="seg pe-seg"><button type="button" className={!p.active ? 'on' : ''} aria-pressed={!p.active} onClick={() => set('active')(false)}>Inativo</button><button type="button" className={p.active ? 'on act' : ''} aria-pressed={p.active} onClick={() => set('active')(true)}>Ativo</button></div>
-              </div>
+              {T('campaign_code', 'Código da campanha', { placeholder: 'Ex.: P01', full: true })}
               <div className="field full"><span>Fase</span>
                 <div className="pe-stage">{STAGES.map(([k, l]) => <button type="button" key={k} className={'choice s-' + k + (p.stage === k ? ' on' : '')} aria-pressed={p.stage === k} onClick={() => set('stage')(k)}><b>{l}</b><span>{STAGE_HINT[k]}</span></button>)}</div>
               </div>
@@ -237,10 +241,10 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
           {step === 'pagina' && <>
             <h3 className="form-sec">Pixel e UTM</h3>
             <div className="form-grid">
-              {T('pixel_name', 'Nome do pixel')}
-              {T('pixel_id', 'ID do pixel', { inputMode: 'numeric' })}
-              <label className="field full"><span>UTM do pixel (deste produto)</span><textarea className="code" rows={3} spellCheck={false} value={p.utm_pixel} onChange={(e) => set('utm_pixel')(e.target.value)} /></label>
-              <label className="field full"><span>UTM do site <span className="tag">Fixa para todos os produtos</span></span><textarea className="code" rows={3} spellCheck={false} value={utmSite} onChange={(e) => { setDirty(true); setUtmSite(e.target.value); }} /></label>
+              {T('pixel_name', 'Nome do pixel', { copy: true })}
+              {T('pixel_id', 'ID do pixel', { inputMode: 'numeric', copy: true })}
+              <Code label="UTM do pixel (deste produto)" value={p.utm_pixel} onChange={set('utm_pixel')} />
+              <Code label="UTM do site" tag="Fixa para todos os produtos" value={utmSite} onChange={(v) => { setDirty(true); setUtmSite(v); }} />
             </div>
             <h3 className="form-sec">Token da Meta 🔒</h3>
             <TokenField enc={p.token_enc} value={token} onChange={(v) => { setDirty(true); setToken(v); }} onRemove={() => { set('token_enc')(null); setToken(''); }} />
@@ -271,13 +275,33 @@ function ProductEditor({ initial, rows, business, onExit, onSaved }) {
 }
 
 /* ---------------- Campos ---------------- */
-function Text({ label, value, onChange, options, full, big, ...rest }) {
+function Switch({ on, onChange, label = 'Produto ativo' }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className={'sw-btn' + (on ? ' on' : '')} onClick={() => onChange(!on)}><i /><span>{on ? 'Ativo' : 'Inativo'}</span></button>;
+}
+function CopyBtn({ value, get }) {
+  const [st, setSt] = useState('');
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(get ? await get() : value); setSt('ok'); } catch { setSt('erro'); }
+    setTimeout(() => setSt(''), 1600);
+  };
+  return <button type="button" className={'mini' + (st === 'ok' ? ' ok' : '')} disabled={!get && !(value || '').trim()} onClick={copy}>{st === 'ok' ? '✓ Copiado' : st === 'erro' ? 'Não copiou' : '⧉ Copiar'}</button>;
+}
+function Text({ label, value, onChange, options, full, big, copy, ...rest }) {
   const id = options && 'dl-' + label.replace(/\W/g, '');
+  const input = <input aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)} list={id} autoComplete="off" {...rest} />;
   return (
-    <label className={'field' + (full ? ' full' : '') + (big ? ' big-in' : '')}><span>{label}</span>
-      <input value={value ?? ''} onChange={(e) => onChange(e.target.value)} list={id} autoComplete="off" {...rest} />
+    <div className={'field' + (full ? ' full' : '') + (big ? ' big-in' : '')}><span>{label}</span>
+      {copy ? <div className="affix">{input}<CopyBtn value={value} /></div> : input}
       {options && <datalist id={id}>{options.map((o) => <option key={o} value={o} />)}</datalist>}
-    </label>
+    </div>
+  );
+}
+function Code({ label, tag, value, onChange }) {
+  return (
+    <div className="field full">
+      <div className="code-head"><span>{label}{tag && <span className="tag">{tag}</span>}</span><CopyBtn value={value} /></div>
+      <textarea className="code" aria-label={label} rows={3} spellCheck={false} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+    </div>
   );
 }
 function Price({ label, cur, value, onChange }) {
@@ -288,7 +312,7 @@ function LinkField({ label, value, onChange }) {
   return (
     <div className="field"><span>{label}</span>
       <div className="affix"><input aria-label={label} inputMode="url" autoComplete="off" placeholder="https://" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
-        {ok && <a href={fixUrl(ok)} target="_blank" rel="noreferrer">Abrir ↗</a>}</div>
+        {ok ? <a className="mini" href={fixUrl(ok)} target="_blank" rel="noreferrer">Abrir ↗</a> : <span className="mini off">Abrir ↗</span>}</div>
     </div>
   );
 }
@@ -315,6 +339,7 @@ function TokenField({ enc, value, onChange, onRemove }) {
     <div className="pe-lock">
       {enc && <div className="row-gap start"><span className="pill ok">Token salvo</span>
         <button type="button" className="link" onClick={async () => { try { setShown(shown ? '' : await cofre.open(enc)); } catch { setErr('Não foi possível abrir o token.'); } }}>{shown ? 'Ocultar' : 'Ver'}</button>
+        <CopyBtn get={() => cofre.open(enc)} />
         <button type="button" className="link red" onClick={() => { setShown(''); onRemove(); }}>Remover</button></div>}
       {shown && <code className="pe-token">{shown}</code>}
       <label className="field"><span>{enc ? 'Trocar por um novo token' : 'Token'}</span><input className="mask" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true" value={value} onChange={(e) => onChange(e.target.value)} /></label>
