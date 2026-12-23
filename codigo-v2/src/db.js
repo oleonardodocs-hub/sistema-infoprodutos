@@ -103,6 +103,9 @@ async function allPages(query) {
     if (data.length < 1000) return out;
   }
 }
-export const utmifyItems = () => allPages(() => sb.from('sales_breakdown').select('date,key,orders,revenue').eq('dimension', 'product').order('date', { ascending: false }).order('key'));
+// Vendas da Hotmart por dia e item, com o bump ligado ao principal da mesma compra
+export const hotmartItems = () => allPages(() => sb.from('hotmart_items').select('*').order('date', { ascending: false }).order('main_item').order('item').order('is_bump'));
+export async function hotmartStatus() { const { data, error } = await sb.rpc('hotmart_status'); fail(error); return data; }
+export async function hotmartSyncNow() { const { error } = await sb.rpc('hotmart_sync_now'); fail(error); }
 // Investimento por campanha (código do produto + bandeira do país)
-export const utmifySpend = () => allPages(() => sb.from('ads_campaign_daily').select('date,product_code,country_flag,spend').order('date', { ascending: false }).order('campaign_id'));
+export const utmifySpend = () => allPages(() => sb.from('ads_campaign_daily').select('date,product_code,country_flag,spend,products').order('date', { ascending: false }).order('campaign_id'));

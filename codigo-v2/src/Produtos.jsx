@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { list, save, remove, getSetting, setSetting, utmifyItems, utmifySpend } from './db.js';
+import { list, save, remove, getSetting, setSetting, hotmartItems, hotmartStatus, hotmartSyncNow, utmifySpend } from './db.js';
 import { Modal, Confirm } from './ui.jsx';
 import { COUNTRY_OPTS, countryLabel, dateBR, ISO2, brl, brlShort, pct } from './config.js';
-import { WINDOWS, norm, linkOf, salesIndex, productSales, spendIndex, families, flag, MIN_SALES } from './vendas.js';
+import { WINDOWS, norm, linkOf, salesIndex, productSales, spendIndex, families, flag, MIN_SALES, itemNames, draftFrom } from './vendas.js';
 import * as cofre from './vault.js';
 
 const STAGES = [['teste', 'Em teste'], ['tracao', 'Em tração'], ['validado', 'Validado']];
@@ -42,7 +42,8 @@ export default function Produtos({ business, sub, go }) {
   const [win, setWin] = useState('30');
   const [view, setView] = useState('idioma');
   const [draft, setDraft] = useState(null);
-  useEffect(() => { Promise.all([utmifyItems(), utmifySpend()]).then(([i, s]) => { setSpend(s); setItems(i); }).catch((e) => setErr(e.message)); }, []);
+  const loadSales = () => Promise.all([hotmartItems(), utmifySpend()]).then(([i, s]) => { setSpend(s); setItems(i); });
+  useEffect(() => { loadSales().catch((e) => setErr(e.message)); }, []);
   const load = () => list('products', { business_id: business.id }).then(setRows).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [business.id]);
   const home = () => go('infoproduto/produtos');
@@ -51,7 +52,7 @@ export default function Produtos({ business, sub, go }) {
   if (err) return <p className="error">{err}</p>;
   if (!rows || !items) return <p className="muted">Carregando…</p>;
   const idx = salesIndex(items, win);
-  const sales = { items, idx, win, setWin, spend: spendIndex(spend, win) };
+  const sales = { items, idx, win, setWin, reload: loadSales, spend: spendIndex(spend, win) };
   // Nova versão em outro idioma: leva a estrutura e mostra como cada bump vendeu na origem
   const translate = (p) => {
     const all = productSales(p, salesIndex(items, 'tudo'));
@@ -66,14 +67,14 @@ export default function Produtos({ business, sub, go }) {
   };
   const current = sub === 'novo' ? draft || blank() : rows.find((r) => r.id === sub);
   if (current) return <ProductEditor key={sub} initial={current} isDraft={sub === 'novo' && !!draft} rows={rows} sales={sales} onTranslate={translate} business={business} onExit={() => { setDraft(null); home(); }} onSaved={async () => { await load(); setDraft(null); home(); }} />;
-  return <ProductList rows={rows} sales={sales} view={view} setView={setView} onToggle={toggle} onNew={() => { setDraft(null); go('infoproduto/produtos/novo'); }} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
+  return <ProductList rows={rows} sales={sales} onRegister={(item) => { const d = draftFrom(salesIndex(items, 'tudo')[norm(item.key)], spend); setDraft({ ...blank(), ...d, bumps: d.bumps.map((b) => ({ ...EMPTY_BUMP, ...b })), from: 'Preenchido com as vendas da Hotmart. Confira antes de salvar.' }); go('infoproduto/produtos/novo'); }} view={view} setView={setView} onToggle={toggle} onNew={() => { setDraft(null); go('infoproduto/produtos/novo'); }} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
 }
 
 /* ---------------- Lista ---------------- */
-function ProductList({ rows, sales, view, setView, onNew, onOpen, onToggle }) {
+function ProductList({ rows, sales, onRegister, view, setView, onNew, onOpen, onToggle }) {
   const [f, setF] = useState('todos');
   const shown = rows.filter((r) => f === 'todos' || r.active === (f === 'ativos')).reverse();
-  const linked = new Set(rows.flatMap((r) => [r, ...r.bumps]).map(linkOf));
+  const linked = new Set(rows.map(linkOf));
   const loose = Object.entries(sales.idx).filter(([k, v]) => v.orders > 0 && !linked.has(k)).map(([, v]) => v).sort((a, b) => b.orders - a.orders);
   return (
     <>
@@ -83,6 +84,7 @@ function ProductList({ rows, sales, view, setView, onNew, onOpen, onToggle }) {
           {[['todos', 'Todos'], ['ativos', 'Ativos'], ['inativos', 'Inativos']].map(([k, l]) => <button key={k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{l}</button>)}
         </div>
         <WinPick sales={sales} />
+        <SyncBtn onDone={sales.reload} />
         <a className="link" href="../#produtos" target="_blank" rel="noreferrer">Produtos do sistema atual ↗</a>
         <button className="btn" onClick={onNew}>+ Novo produto</button>
       </div>
@@ -97,13 +99,35 @@ function ProductList({ rows, sales, view, setView, onNew, onOpen, onToggle }) {
         {f === 'inativos' && !shown.length && <p className="muted">Nenhum produto inativo.</p>}
       </div>}
       {loose.length > 0 && (
-        <details className="panel pd-loose">
-          <summary><b>{loose.length} {loose.length === 1 ? 'item vendido ainda sem' : 'itens vendidos ainda sem'} produto vinculado</b> <span className="muted small">Aparecem na UTMify, mas não estão em nenhum produto daqui</span></summary>
-          <ul className="ops">{loose.map((v) => <li key={v.key}><span>{v.key}</span><span className="nowrap"><b>{v.orders}</b> · {brl(v.revenue)}</span></li>)}</ul>
+        <details className="panel pd-loose" open={rows.length < 3}>
+          <summary><b>{loose.length} {loose.length === 1 ? 'produto vendeu' : 'produtos venderam'} e ainda não {loose.length === 1 ? 'está cadastrado' : 'estão cadastrados'} aqui</b></summary>
+          <ul className="ops">{loose.map((v) => { const nb = Object.values(v.bumps).reduce((t, b) => t + b.orders, 0); return (
+            <li key={v.key}><span>{v.key}<br /><small className="muted">{v.orders} {v.orders === 1 ? 'venda' : 'vendas'} do principal, {nb} de bumps</small></span><button className="mini" onClick={() => onRegister(v)}>+ Cadastrar</button></li>); })}</ul>
         </details>
       )}
     </>
   );
+}
+
+function SyncBtn({ onDone }) {
+  const [st, setSt] = useState(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { hotmartStatus().then(setSt).catch(() => {}); }, []);
+  const run = async () => {
+    setMsg('Atualizando…');
+    try {
+      const before = (await hotmartStatus())?.id;
+      await hotmartSyncNow();
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const now = await hotmartStatus();
+        if (now?.id !== before) { setSt(now); if (now.ok) await onDone(); setMsg(now.ok ? '' : 'Falhou, tente de novo'); return; }
+      }
+      setMsg('Demorou demais, tente de novo');
+    } catch (e) { setMsg(e.message); }
+  };
+  const when = st?.ran_at && new Date(st.ran_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return <button type="button" className="mini" disabled={msg === 'Atualizando…'} onClick={run} title="Busca as vendas na Hotmart">↻ {msg || (st && !st.ok ? 'Última busca falhou' : when ? `Hotmart ${when}` : 'Atualizar vendas')}</button>;
 }
 
 function WinPick({ sales }) {
@@ -133,7 +157,7 @@ function ProductCard({ p, s, win }) {
         {!s.linked ? <span className="muted small">Nenhuma venda vinculada ainda</span> : (
           <div className="pd-nums flat">
             <div><span>Principal</span><strong>{s.main.orders}</strong></div>
-            <div><span>Bumps</span><strong>{s.bumpOrders}{s.main.orders > 0 && s.bumps.length > 0 && <em>{pct(s.bumpOrders / s.main.orders)}</em>}</strong></div>
+            <div><span>Bumps</span><strong>{s.bumpOrders}{s.take > 0 && <em title="Clientes que levaram algum bump">{pct(s.take)}</em>}</strong></div>
             <div><span>Faturamento</span><strong className={s.revenue > 0 ? 'pos' : ''}>{brlShort(s.revenue)}</strong></div>
           </div>
         )}
@@ -265,7 +289,7 @@ function ProductEditor({ initial, isDraft, rows, sales, onTranslate, business, o
                 <div className="form-grid">
                   <Text label="Nome" value={b.name} onChange={(v) => setBump(i, 'name', v)} />
                   <Price label="Valor" cur={p.currency} value={b.price} onChange={(v) => setBump(i, 'price', v)} />
-                  <UtmifyPick x={b} sales={sales} onPick={(v) => { setBump(i, 'utmify_name', v); if (v && !b.name) setBump(i, 'name', v); }} />
+                  <UtmifyPick bump x={b} sales={sales} onPick={(v) => { setBump(i, 'utmify_name', v); if (v && !b.name) setBump(i, 'name', v); }} />
                   <Text full label="Mesmo bump em outros idiomas" placeholder={b.name ? `Se vazio, usa "${b.name}"` : 'Ex.: 64 protocolos'} options={[...new Set(rows.filter((r) => p.campaign_code && norm(r.campaign_code) === norm(p.campaign_code)).flatMap((r) => r.bumps.map((x) => x.ref || x.name)).filter(Boolean))]} value={b.ref} onChange={(v) => setBump(i, 'ref', v)} />
                   <label className="field full"><span>Descrição</span><textarea rows={2} value={b.description} onChange={(e) => setBump(i, 'description', e.target.value)} /></label>
                   <LinkField label="Link Hotmart" value={b.hotmart_url} onChange={(v) => setBump(i, 'hotmart_url', v)} />
@@ -331,28 +355,28 @@ function SalesStep({ p, rows, sales, onTranslate }) {
   const s = productSales(p, sales.idx);
   const code = norm(p.campaign_code);
   const family = code ? rows.filter((r) => r.id !== p.id && norm(r.campaign_code) === code) : [];
-  const shared = rows.filter((r) => r.id !== p.id).flatMap((r) => [r, ...r.bumps]).map(linkOf);
-  const dup = [p, ...p.bumps].filter((x) => linkOf(x) && shared.includes(linkOf(x)) && sales.idx[linkOf(x)]);
+  const dup = s.main.linked && rows.some((r) => r.id !== p.id && linkOf(r) === linkOf(p));
   return (
     <>
       <div className="pv-head"><h3 className="form-sec">Vendas {p.language && `em ${p.language}`}</h3><WinPick sales={sales} /></div>
       <div className="pv-kpis">
         <div><span>Produto principal</span><strong>{s.main.orders}</strong><small>{brl(s.main.revenue)}</small></div>
-        <div><span>Order bumps</span><strong>{s.bumpOrders}</strong><small>{brl(s.bumpRevenue)}</small></div>
+        <div><span>Order bumps</span><strong>{s.bumpOrders}</strong><small>{brl(s.bumpRevenue)}{s.take > 0 && ` · ${pct(s.take)} dos clientes levaram`}</small></div>
         <div><span>Faturamento total</span><strong className={s.revenue > 0 ? 'pos' : ''}>{brl(s.revenue)}</strong><small>{s.revenue ? `${pct(s.bumpRevenue / s.revenue)} vem dos bumps` : 'Sem vendas no período'}</small></div>
       </div>
-      {!s.main.linked && <p className="note">O produto principal ainda não tem venda vinculada. Se ele já vendeu, escolha o item da UTMify na etapa Produto.</p>}
-      {dup.length > 0 && <p className="note">{dup.map((x) => x.name || x.utmify_name).join(', ')}: vinculado também a outro produto. As mesmas vendas aparecem nos dois.</p>}
-      {s.bumps.length === 0 ? <p className="muted">Nenhum order bump cadastrado neste produto.</p> : (
+      {!s.main.linked && <p className="note">O produto principal ainda não tem venda vinculada. Se ele já vendeu, escolha o item da Hotmart na etapa Produto.</p>}
+      {dup && <p className="note">Outro produto está ligado ao mesmo item da Hotmart. As mesmas vendas aparecem nos dois.</p>}
+      {s.refunds > 0 && <p className="muted small">{s.refunds} {s.refunds === 1 ? 'reembolso' : 'reembolsos'} no período, fora destes números.</p>}
+      {s.bumps.length === 0 ? <p className="muted">Nenhum order bump cadastrado nem vendido neste produto.</p> : (
         <div className="table-wrap pv-table"><table>
           <thead><tr><th>Order bump</th><th className="num">Vendas</th><th className="num">Adesão</th><th className="num">Faturamento</th></tr></thead>
           <tbody>{s.bumps.map((b, i) => (
-            <tr key={i}><td><b>{b.name}</b> {!b.linked ? <span className="pill">Sem venda registrada</span> : b.orders === 0 && <span className="pill warn">Não vendeu no período</span>}</td>
+            <tr key={i}><td><b>{b.name}</b> {b.extra ? <span className="pill warn">Fora do cadastro</span> : !b.linked ? <span className="pill">Sem venda registrada</span> : b.orders === 0 && <span className="pill warn">Não vendeu no período</span>}</td>
               <td className="num">{b.orders}</td><td className="num">{b.rate == null ? '—' : pct(b.rate)}</td><td className="num">{brl(b.revenue)}</td></tr>
           ))}</tbody>
         </table></div>
       )}
-      <p className="muted small">Adesão: vendas do bump divididas pelas vendas do principal.</p>
+      <p className="muted small">Adesão: quantas compras deste produto levaram o bump. Vendas da Hotmart, valor líquido em reais.</p>
 
       <div className="pv-head"><h3 className="form-sec">Mesmo produto em outros idiomas</h3><button type="button" className="btn ghost" onClick={onTranslate}>+ Criar em outro idioma</button></div>
       {family.length === 0 ? <p className="muted">{code ? `Nenhuma outra versão com o código ${p.campaign_code}.` : 'Preencha o código da campanha para ligar as versões deste produto.'}</p>
@@ -373,7 +397,7 @@ function FamilyRanking({ rows, sales, onOpen }) {
         <i className="fam-pos">{i + 1}º</i>
         <span className="fam-name"><b>{f.code && <span className="tag">{f.code}</span>}{f.name}</b><small>{f.cols.map((c) => flag(c.p.country)).join(' ')} · {f.cols.length} {f.cols.length === 1 ? 'idioma' : 'idiomas'}</small><span className="meter"><i style={{ width: `${(f.revenue / top) * 100}%` }} /></span></span>
         <span className="fam-n"><small>Principal</small><b>{f.main}</b></span>
-        <span className="fam-n"><small>Bumps</small><b>{f.bumpOrders}{f.main > 0 && <em>{pct(f.bumpOrders / f.main)}</em>}</b></span>
+        <span className="fam-n"><small>Bumps</small><b>{f.bumpOrders}{f.withBump > 0 && <em title="Clientes que levaram algum bump">{pct(f.withBump / f.main)}</em>}</b></span>
         <span className="fam-n"><small>Investido</small><b>{f.spend ? brlShort(f.spend) : '—'}</b></span>
         <span className="fam-n"><small>Faturamento</small><b className={f.revenue > 0 ? 'pos' : ''}>{brlShort(f.revenue)}</b></span>
         <span className="fam-n"><small>ROAS</small><b>{roas(f.revenue, f.spend)}</b></span>
@@ -410,11 +434,11 @@ function FamilyMatrix({ f, current, onOpen }) {
   );
 }
 
-function UtmifyPick({ x, sales, onPick }) {
-  const all = Object.values(salesIndex(sales.items, 'tudo')).sort((a, b) => a.key.localeCompare(b.key));
+function UtmifyPick({ x, sales, onPick, bump = false }) {
+  const all = itemNames(sales.items, bump);
   const auto = !x.utmify_name && all.find((i) => norm(i.key) === norm(x.name));
   return (
-    <label className="field full"><span>Item na UTMify {auto && <span className="tag">Reconhecido pelo nome</span>}</span>
+    <label className="field full"><span>Item na Hotmart {auto && <span className="tag">Reconhecido pelo nome</span>}</span>
       <select value={x.utmify_name || ''} onChange={(e) => onPick(e.target.value)}>
         <option value="">{auto ? auto.key : 'Ainda não vendeu, ou reconhecer pelo nome'}</option>
         {x.utmify_name && !all.some((i) => i.key === x.utmify_name) && <option value={x.utmify_name}>{x.utmify_name}</option>}
