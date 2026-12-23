@@ -94,12 +94,15 @@ export async function setSetting(key, value) {
 }
 
 // Vendas por item (produto principal e order bumps), dia a dia, vindas da UTMify
-export async function utmifyItems() {
+async function allPages(query) {
   const out = [];
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await sb.from('sales_breakdown').select('date,key,orders,revenue').eq('dimension', 'product').order('date', { ascending: false }).order('key').range(i, i + 999);
+    const { data, error } = await query().range(i, i + 999);
     fail(error);
     out.push(...data);
     if (data.length < 1000) return out;
   }
 }
+export const utmifyItems = () => allPages(() => sb.from('sales_breakdown').select('date,key,orders,revenue').eq('dimension', 'product').order('date', { ascending: false }).order('key'));
+// Investimento por campanha (código do produto + bandeira do país)
+export const utmifySpend = () => allPages(() => sb.from('ads_campaign_daily').select('date,product_code,country_flag,spend').order('date', { ascending: false }).order('campaign_id'));

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { list, save, remove, getSetting, setSetting, utmifyItems } from './db.js';
+import { list, save, remove, getSetting, setSetting, utmifyItems, utmifySpend } from './db.js';
 import { Modal, Confirm } from './ui.jsx';
 import { COUNTRY_OPTS, countryLabel, dateBR, ISO2, brl, brlShort, pct } from './config.js';
-import { WINDOWS, norm, linkOf, salesIndex, productSales } from './vendas.js';
+import { WINDOWS, norm, linkOf, salesIndex, productSales, spendIndex, families, flag, MIN_SALES } from './vendas.js';
 import * as cofre from './vault.js';
 
 const STAGES = [['teste', 'Em teste'], ['tracao', 'Em tração'], ['validado', 'Validado']];
@@ -17,13 +17,12 @@ const STEPS = [
   ['pagina', 'Pixel e UTM', 'Pixel, UTM e token'],
 ];
 const URLS = ['hotmart_url', 'drive_url', 'app_url', 'sales_url'];
-const EMPTY_BUMP = { name: '', utmify_name: '', description: '', price: '', hotmart_url: '', drive_url: '' };
+const EMPTY_BUMP = { name: '', utmify_name: '', ref: '', description: '', price: '', hotmart_url: '', drive_url: '' };
 const blank = () => ({ name: '', utmify_name: '', campaign_code: '', active: false, stage: 'teste', country: '', language: '', currency: 'EUR', price: '', description: '', hotmart_url: '', drive_url: '', app_url: '', bumps: [], profile: '', bm: '', ad_account: '', started_at: '', ads_notes: '', domain: '', sales_url: '', pixel_id: '', pixel_name: '', utm_pixel: '', token_enc: null });
 
 const money = (v, cur) => (v === '' || v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: cur }));
-const flag = (c) => (ISO2[c] ? String.fromCodePoint(...[...ISO2[c]].map((x) => 127397 + x.charCodeAt(0))) : '🌐');
 const fixUrl = (u) => { const s = (u || '').trim(); return !s ? '' : /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^[a-z]+:\/*/i, ''); };
-const bumpFilled = (b) => Object.entries(b).some(([k, v]) => k !== 'hint' && v !== '' && v != null);
+const bumpFilled = (b) => Object.entries(b).some(([k, v]) => k !== 'hint' && k !== 'ref' && v !== '' && v != null);
 
 function progress(p, utmSite, tokenNew) {
   const n = (arr) => [arr.filter((v) => v !== '' && v != null).length, arr.length];
@@ -39,9 +38,11 @@ export default function Produtos({ business, sub, go }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState('');
   const [items, setItems] = useState(null);
+  const [spend, setSpend] = useState([]);
   const [win, setWin] = useState('30');
+  const [view, setView] = useState('idioma');
   const [draft, setDraft] = useState(null);
-  useEffect(() => { utmifyItems().then(setItems).catch((e) => setErr(e.message)); }, []);
+  useEffect(() => { Promise.all([utmifyItems(), utmifySpend()]).then(([i, s]) => { setSpend(s); setItems(i); }).catch((e) => setErr(e.message)); }, []);
   const load = () => list('products', { business_id: business.id }).then(setRows).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [business.id]);
   const home = () => go('infoproduto/produtos');
@@ -50,7 +51,7 @@ export default function Produtos({ business, sub, go }) {
   if (err) return <p className="error">{err}</p>;
   if (!rows || !items) return <p className="muted">Carregando…</p>;
   const idx = salesIndex(items, win);
-  const sales = { items, idx, win, setWin };
+  const sales = { items, idx, win, setWin, spend: spendIndex(spend, win) };
   // Nova versão em outro idioma: leva a estrutura e mostra como cada bump vendeu na origem
   const translate = (p) => {
     const all = productSales(p, salesIndex(items, 'tudo'));
@@ -58,18 +59,18 @@ export default function Produtos({ business, sub, go }) {
     const bumps = p.bumps.map((b) => {
       if (!(b.name || b.utmify_name)) return { ...EMPTY_BUMP, ...b, hotmart_url: '', drive_url: '' };
       const v = all.bumps[n++];
-      return { ...EMPTY_BUMP, description: b.description, price: b.price, hint: `${p.language || 'Origem'}: "${v.name}". ${!v.linked ? 'Sem vendas registradas' : `${v.orders} venda${v.orders === 1 ? '' : 's'}${v.rate == null ? '' : `, ${pct(v.rate)} de adesão`}`}. Coloque o nome no novo idioma ou remova para testar outro.` };
+      return { ...EMPTY_BUMP, ref: b.ref || b.name || b.utmify_name, description: b.description, price: b.price, hint: `${p.language || 'Origem'}: "${v.name}". ${!v.linked ? 'Sem vendas registradas' : `${v.orders} venda${v.orders === 1 ? '' : 's'}${v.rate == null ? '' : `, ${pct(v.rate)} de adesão`}`}. Coloque o nome no novo idioma ou remova para testar outro.` };
     });
     setDraft({ ...blank(), from: `Nova versão de "${p.name}"${p.language ? ` (${p.language})` : ''}`, campaign_code: p.campaign_code, currency: p.currency, price: p.price, description: p.description, bumps });
     go('infoproduto/produtos/novo');
   };
   const current = sub === 'novo' ? draft || blank() : rows.find((r) => r.id === sub);
   if (current) return <ProductEditor key={sub} initial={current} isDraft={sub === 'novo' && !!draft} rows={rows} sales={sales} onTranslate={translate} business={business} onExit={() => { setDraft(null); home(); }} onSaved={async () => { await load(); setDraft(null); home(); }} />;
-  return <ProductList rows={rows} sales={sales} onToggle={toggle} onNew={() => { setDraft(null); go('infoproduto/produtos/novo'); }} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
+  return <ProductList rows={rows} sales={sales} view={view} setView={setView} onToggle={toggle} onNew={() => { setDraft(null); go('infoproduto/produtos/novo'); }} onOpen={(id) => go(`infoproduto/produtos/${id}`)} />;
 }
 
 /* ---------------- Lista ---------------- */
-function ProductList({ rows, sales, onNew, onOpen, onToggle }) {
+function ProductList({ rows, sales, view, setView, onNew, onOpen, onToggle }) {
   const [f, setF] = useState('todos');
   const shown = rows.filter((r) => f === 'todos' || r.active === (f === 'ativos')).reverse();
   const linked = new Set(rows.flatMap((r) => [r, ...r.bumps]).map(linkOf));
@@ -77,6 +78,7 @@ function ProductList({ rows, sales, onNew, onOpen, onToggle }) {
   return (
     <>
       <div className="toolbar-line pd-bar">
+        <div className="seg" role="group" aria-label="Visualização">{[['idioma', 'Por idioma'], ['produto', 'Por produto']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
         <div className="seg">
           {[['todos', 'Todos'], ['ativos', 'Ativos'], ['inativos', 'Inativos']].map(([k, l]) => <button key={k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{l}</button>)}
         </div>
@@ -84,7 +86,7 @@ function ProductList({ rows, sales, onNew, onOpen, onToggle }) {
         <a className="link" href="../#produtos" target="_blank" rel="noreferrer">Produtos do sistema atual ↗</a>
         <button className="btn" onClick={onNew}>+ Novo produto</button>
       </div>
-      <div className="pd-grid">
+      {view === 'produto' ? <FamilyRanking rows={shown} sales={sales} onOpen={onOpen} /> : <div className="pd-grid">
         {shown.map((p) => (
           <div key={p.id} className="pd-wrap">
             <button className="pd-open" onClick={() => onOpen(p.id)}><ProductCard p={p} s={productSales(p, sales.idx)} win={sales.win} /></button>
@@ -93,7 +95,7 @@ function ProductList({ rows, sales, onNew, onOpen, onToggle }) {
         ))}
         {f !== 'inativos' && <button className="pd-card pd-new" onClick={onNew}><i>+</i><b>Criar produto</b><span className="muted small">Produto, order bumps, onde roda e rastreamento</span></button>}
         {f === 'inativos' && !shown.length && <p className="muted">Nenhum produto inativo.</p>}
-      </div>
+      </div>}
       {loose.length > 0 && (
         <details className="panel pd-loose">
           <summary><b>{loose.length} {loose.length === 1 ? 'item vendido ainda sem' : 'itens vendidos ainda sem'} produto vinculado</b> <span className="muted small">Aparecem na UTMify, mas não estão em nenhum produto daqui</span></summary>
@@ -264,6 +266,7 @@ function ProductEditor({ initial, isDraft, rows, sales, onTranslate, business, o
                   <Text label="Nome" value={b.name} onChange={(v) => setBump(i, 'name', v)} />
                   <Price label="Valor" cur={p.currency} value={b.price} onChange={(v) => setBump(i, 'price', v)} />
                   <UtmifyPick x={b} sales={sales} onPick={(v) => { setBump(i, 'utmify_name', v); if (v && !b.name) setBump(i, 'name', v); }} />
+                  <Text full label="Mesmo bump em outros idiomas" placeholder={b.name ? `Se vazio, usa "${b.name}"` : 'Ex.: 64 protocolos'} options={[...new Set(rows.filter((r) => p.campaign_code && norm(r.campaign_code) === norm(p.campaign_code)).flatMap((r) => r.bumps.map((x) => x.ref || x.name)).filter(Boolean))]} value={b.ref} onChange={(v) => setBump(i, 'ref', v)} />
                   <label className="field full"><span>Descrição</span><textarea rows={2} value={b.description} onChange={(e) => setBump(i, 'description', e.target.value)} /></label>
                   <LinkField label="Link Hotmart" value={b.hotmart_url} onChange={(v) => setBump(i, 'hotmart_url', v)} />
                   <LinkField label="Materiais no Drive" value={b.drive_url} onChange={(v) => setBump(i, 'drive_url', v)} />
@@ -352,17 +355,57 @@ function SalesStep({ p, rows, sales, onTranslate }) {
       <p className="muted small">Adesão: vendas do bump divididas pelas vendas do principal.</p>
 
       <div className="pv-head"><h3 className="form-sec">Mesmo produto em outros idiomas</h3><button type="button" className="btn ghost" onClick={onTranslate}>+ Criar em outro idioma</button></div>
-      {family.length === 0 ? <p className="muted">{code ? `Nenhuma outra versão com o código ${p.campaign_code}.` : 'Preencha o código da campanha para ligar as versões deste produto.'}</p> : (
-        <div className="pv-family">{[p, ...family].map((r) => {
-          const v = productSales(r, sales.idx);
-          return (
-            <div key={r.id} className={r.id === p.id ? 'me' : ''}>
-              <b>{flag(r.country)} {r.language || countryLabel(r.country) || r.name}</b><span className="muted small">{v.main.orders} vendas do principal</span>
-              <ul>{v.bumps.map((b, i) => <li key={i}><span>{b.name}</span><b>{b.orders}{b.rate != null && <em>{pct(b.rate)}</em>}</b></li>)}{!v.bumps.length && <li className="muted">Sem order bumps</li>}</ul>
-            </div>
-          );
-        })}</div>
-      )}
+      {family.length === 0 ? <p className="muted">{code ? `Nenhuma outra versão com o código ${p.campaign_code}.` : 'Preencha o código da campanha para ligar as versões deste produto.'}</p>
+        : <FamilyMatrix f={families([p, ...family], sales.idx, sales.spend)[0]} current={p.id} />}
+    </>
+  );
+}
+
+/* ---------------- Produto somando todos os idiomas ---------------- */
+const roas = (r, s) => (s > 0 ? (r / s).toFixed(2).replace('.', ',') : '—');
+function FamilyRanking({ rows, sales, onOpen }) {
+  const fs = families(rows, sales.idx, sales.spend);
+  const top = Math.max(1, ...fs.map((f) => f.revenue));
+  if (!fs.length) return <p className="muted">Nenhum produto cadastrado ainda.</p>;
+  return fs.map((f, i) => (
+    <details key={f.key} className="panel fam" open={i === 0}>
+      <summary>
+        <i className="fam-pos">{i + 1}º</i>
+        <span className="fam-name"><b>{f.code && <span className="tag">{f.code}</span>}{f.name}</b><small>{f.cols.map((c) => flag(c.p.country)).join(' ')} · {f.cols.length} {f.cols.length === 1 ? 'idioma' : 'idiomas'}</small><span className="meter"><i style={{ width: `${(f.revenue / top) * 100}%` }} /></span></span>
+        <span className="fam-n"><small>Principal</small><b>{f.main}</b></span>
+        <span className="fam-n"><small>Bumps</small><b>{f.bumpOrders}{f.main > 0 && <em>{pct(f.bumpOrders / f.main)}</em>}</b></span>
+        <span className="fam-n"><small>Investido</small><b>{f.spend ? brlShort(f.spend) : '—'}</b></span>
+        <span className="fam-n"><small>Faturamento</small><b className={f.revenue > 0 ? 'pos' : ''}>{brlShort(f.revenue)}</b></span>
+        <span className="fam-n"><small>ROAS</small><b>{roas(f.revenue, f.spend)}</b></span>
+      </summary>
+      <div className="fam-body"><FamilyMatrix f={f} onOpen={onOpen} /></div>
+    </details>
+  ));
+}
+
+function FamilyMatrix({ f, current, onOpen }) {
+  const few = f.cols.some((c) => c.main.orders < MIN_SALES);
+  const best = (r) => { const v = r.cells.map((b, i) => (b?.orders && f.cols[i].main.orders >= MIN_SALES ? b.rate : -1)); const m = Math.max(...v); return m > 0 && v.filter((x) => x >= 0).length > 1 ? v.indexOf(m) : -1; };
+  const Row = ({ label, get }) => <tr><td className="muted">{label}</td>{f.cols.map((c) => <td key={c.p.id} className="num">{get(c)}</td>)}</tr>;
+  return (
+    <>
+      <div className="table-wrap pv-table"><table className="fam-t">
+        <thead><tr><th />{f.cols.map((c) => <th key={c.p.id} className={'num' + (c.p.id === current ? ' me' : '')}>{onOpen ? <button type="button" className="link" onClick={() => onOpen(c.p.id)}>{flag(c.p.country)} {c.p.language || countryLabel(c.p.country) || c.p.name}</button> : <>{flag(c.p.country)} {c.p.language || countryLabel(c.p.country) || c.p.name}</>}</th>)}<th className="num">Média</th></tr></thead>
+        <tbody>
+          <tr><td><b>Vendas do principal</b></td>{f.cols.map((c) => <td key={c.p.id} className="num">{c.main.orders}{c.main.orders < MIN_SALES && <span className="few" title={`Menos de ${MIN_SALES} vendas`}>poucos dados</span>}</td>)}<td /></tr>
+          <Row label="Faturamento" get={(c) => brl(c.revenue)} />
+          <Row label="Investido" get={(c) => (c.spend ? brl(c.spend) : '—')} />
+          <Row label="ROAS" get={(c) => roas(c.revenue, c.spend)} />
+          {f.bumps.length > 0 && <tr className="fam-sec"><td colSpan={f.cols.length + 2}>Adesão aos order bumps</td></tr>}
+          {f.bumps.map((r) => { const w = best(r); return (
+            <tr key={r.ref}><td><b>{r.ref}</b></td>
+              {r.cells.map((b, i) => <td key={i} className={'num' + (i === w ? ' win' : '')} title={b ? b.name : undefined}>{!b ? <span className="muted small">não testado</span> : <>{b.rate == null ? '—' : pct(b.rate)}<small>{b.orders} {b.orders === 1 ? 'venda' : 'vendas'}</small></>}</td>)}
+              <td className="num">{r.rate == null ? '—' : pct(r.rate)}</td></tr>
+          ); })}
+        </tbody>
+      </table></div>
+      {few && <p className="muted small">Poucos dados: menos de {MIN_SALES} vendas do principal. Trate a adesão como indício, não como decisão.</p>}
+      {f.missing.length > 0 && <p className="note">Também há anúncios do {f.code} em {f.missing.join(' ')} sem versão cadastrada aqui. Esse investimento não entrou na conta.</p>}
     </>
   );
 }
