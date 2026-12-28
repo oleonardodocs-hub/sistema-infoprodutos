@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { list, transactionsBetween, utmifyBetween, utmifyCountries, utmifyBreakdown, save } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Bars, Legend, CountMoney, useCountUp, usePayDialog } from './parts.jsx';
-import { PERIODS, periodRange, lastMonths, brl, brlShort, pct, dateBR, today, countryLabel } from './config.js';
+import { PERIODS, periodRange, lastMonths, brl, brlShort, pct, dateBR, today, countryLabel, bizOf } from './config.js';
 import WorldMap from './WorldMap.jsx';
 
 export const bizRoute = (b) => (b.kind === 'agencia' ? 'agencia' : b.kind === 'infoproduto' ? 'infoproduto' : `negocios/${b.id}`);
@@ -56,7 +56,7 @@ export default function CommandCenter({ businesses: all, go, onNew, theme }) {
   const open = ok ? data.txs.filter((x) => x.status === 'previsto' && (!sel || x.business_id === sel.id)) : [];
   const upcoming = open.filter((x) => x.due_date <= ahead).slice(0, 7);
   const overdue = open.filter((x) => x.due_date < t0).length;
-  const biz = (id) => businesses.find((b) => b.id === id);
+  const biz = (id) => bizOf(businesses, id);
 
   // Pontos no globo: vendas (UTMify) e clientes ativos
   const points = [];

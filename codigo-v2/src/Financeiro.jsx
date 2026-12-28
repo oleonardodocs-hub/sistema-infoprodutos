@@ -3,9 +3,11 @@ import { AreaChart, Sparkline, Gauge, Donut, BarPairs, Delta } from './charts.js
 import { transactionsBetween, utmifyBetween, save, list, utmifyBreakdown } from './db.js';
 import { summarize, monthlySeries } from './metrics.js';
 import { Kpi, Tabs, Ledger, Bars, Legend, usePayDialog, MonthNav } from './parts.jsx';
-import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths, countryLabel } from './config.js';
+import { brl, brlShort, pct, dateBR, today, lastMonths, monthLabel, monthEnd, addMonths, countryLabel, GERAL, bizOf } from './config.js';
+import CustosFixos from './CustosFixos.jsx';
+import { dueIn, billOf } from './custos.js';
 
-const TABS = [['visao', 'Visão geral'], ['receber', 'Contas a receber'], ['pagar', 'Contas a pagar'], ['extrato', 'Extrato'], ['projecao', 'Projeção'], ['dre', 'DRE']];
+const TABS = [['visao', 'Visão geral'], ['receber', 'Contas a receber'], ['pagar', 'Contas a pagar'], ['fixos', 'Custos fixos'], ['extrato', 'Extrato'], ['projecao', 'Projeção'], ['dre', 'DRE']];
 
 export default function Financeiro({ businesses, tab, go }) {
   const active = TABS.some(([k]) => k === tab) ? tab : 'visao';
@@ -18,6 +20,7 @@ export default function Financeiro({ businesses, tab, go }) {
       {active === 'visao' && <Visao businesses={businesses} go={go} />}
       {active === 'receber' && <Ledger businesses={businesses} preset={{ type: 'receita' }} title="Contas a receber" />}
       {active === 'pagar' && <Ledger businesses={businesses} preset={{ type: 'despesa' }} title="Contas a pagar" />}
+      {active === 'fixos' && <CustosFixos scope="negocio" businesses={businesses} />}
       {active === 'extrato' && <Ledger businesses={businesses} title="Extrato" />}
       {active === 'dre' && <Dre businesses={businesses} />}
       {active === 'projecao' && <Projecao businesses={businesses} />}
@@ -109,7 +112,7 @@ export function FinDash({ businesses, scope, go, ranking, extraKpis }) {
   ];
   const custoTotal = parts.reduce((s, p) => s + p.value, 0);
 
-  const biz = (id) => businesses.find((b) => b.id === id);
+  const biz = (id) => bizOf(businesses, id);
   const open = (type) => d.txs.filter((x) => inScope(x) && x.type === type && x.status === 'previsto' && (cur === realCur ? x.due_date <= ahead : x.due_date.startsWith(cur))).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
   const pay = async (x) => { const r = await ask({ type: x.type, title: x.description, amount: x.amount, due: x.due_date, notes: x.notes }); if (!r) return; await save('transactions', { id: x.id, status: 'pago', paid_at: r.paid_at, notes: r.notes || null }); reload(); };
   const List = ({ rows, type }) => rows.length === 0 ? <p className="muted pad">Nada em aberto.</p> : (
@@ -185,7 +188,9 @@ export function FinDash({ businesses, scope, go, ranking, extraKpis }) {
   );
 }
 
-function BizRanking({ businesses, go, curM, prevM, months24, monthSum }) {
+function BizRanking({ businesses: all, go, curM, prevM, months24, monthSum }) {
+  // Custos gerais só aparecem quando existem
+  const businesses = months24.some((m) => monthSum(m, 'geral').custo || monthSum(m, 'geral').receita) ? [...all, GERAL] : all;
   return (
       <section className="panel">
         <div className="panel-head"><h2>Por negócio</h2><button className="link" onClick={() => go('financeiro/dre')}>Ver DRE</button></div>
@@ -220,7 +225,8 @@ function Dre({ businesses }) {
   const [d] = useData(businesses, from, to);
   if (!d) return <p className="muted">Carregando…</p>;
   const s = summarize(businesses, d.txs.filter((t) => t.status === 'pago'), d.utm);
-  const cols = [...businesses.map((b) => [b.name, s.by[b.id], b.color]), ['Total', s.total]];
+  const g = s.by.geral;
+  const cols = [...businesses.map((b) => [b.name, s.by[b.id], b.color]), ...(g.receita || g.custo || g.investimento ? [['Geral', g, GERAL.color]] : []), ['Total', s.total]];
   const rows = [
     ['Receita', 'receita', 'strong'],
     ['(−) Custos operacionais', 'variavel', 'neg'],
@@ -260,10 +266,10 @@ function Projecao({ businesses }) {
   const [d, setD] = useState(null);
   const [open, setOpen] = useState(cur);
   useEffect(() => {
-    Promise.all([transactionsBetween(`${addMonths(cur, -1)}-01`, monthEnd(months[5])), list('contracts'), list('clients')]).then(([txs, contracts, clients]) => setD({ txs, contracts, clients }));
+    Promise.all([transactionsBetween(`${addMonths(cur, -1)}-01`, monthEnd(months[5])), list('contracts'), list('clients'), list('fixed_costs', { scope: 'negocio' })]).then(([txs, contracts, clients, costs]) => setD({ txs, contracts, clients, costs }));
   }, []);
   if (!d) return <p className="muted">Carregando…</p>;
-  const biz = (id) => businesses.find((b) => b.id === id);
+  const biz = (id) => bizOf(businesses, id);
   const cname = (id) => d.clients.find((c) => c.id === id)?.name;
   const items = (m) => {
     const out = d.txs.filter((t) => t.due_date.startsWith(m)).map((t) => ({ ...t, real: true }));
@@ -274,6 +280,11 @@ function Projecao({ businesses }) {
       if (c.recurrence === 'anual' && m.slice(5) !== sM.slice(5)) continue;
       if (out.some((t) => t.contract_id === c.id)) continue;
       out.push({ id: 'k' + c.id + m, business_id: c.business_id, type: 'receita', description: `${cname(c.client_id) || ''} · ${c.title.trim()}`, amount: c.value, due_date: `${m}-${String(c.due_day || 10).padStart(2, '0')}`, status: 'previsto' });
+    }
+    for (const c of d.costs) {
+      const due = dueIn(c, m);
+      if (!due || due < today() || out.some((t) => t.fixed_cost_id === c.id)) continue;
+      out.push({ ...billOf(c, due), id: 'c' + c.id + m });
     }
     const series = {};
     for (const t of d.txs.filter((t) => t.recurrence === 'mensal' && !t.contract_id && t.due_date.slice(0, 7) < m)) {

@@ -80,12 +80,13 @@ export function formatCell(c, r, lookups) {
 }
 
 // Tela genérica de cadastro (lista + formulário)
-export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel, item, onSaved }) {
+export function Crud({ table, businessId, title, fields, columns, lookups = {}, defaults = {}, toolbar, filterRows, rowActions, onChanged, emptyText, beforeSave, onRowClick, newLabel, item, onSaved, toEdit, beforeRemove, removeText }) {
   const [rows, reload, err] = useRows(table, businessId);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
+  const [delErr, setDelErr] = useState('');
 
   const refresh = async () => { await reload(); onChanged && onChanged(); };
   const submit = async (e) => {
@@ -96,7 +97,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
       if (beforeSave) row = beforeSave(row);
       const saved = await save(table, { business_id: businessId, ...row });
       setEdit(null);
-      if (onSaved) onSaved(saved);
+      if (onSaved) await onSaved(saved);
       refresh();
     } catch (e2) { setMsg(e2.message); }
   };
@@ -118,7 +119,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
           <button className="btn" onClick={() => { setMsg(''); setEdit({ ...defaults }); }}>{newLabel || '+ Novo'}</button>
         </div>
       </div>
-      {err && <p className="error">{err}</p>}
+      {(err || delErr) && <p className="error">{err || delErr}</p>}
       {!rows ? <p className="muted pad">Carregando…</p> : shown.length === 0 ? (
         <p className="muted pad">{emptyText || 'Nenhum registro ainda.'}</p>
       ) : (
@@ -131,7 +132,7 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
                   {columns.map((c) => <td key={c.key} className={c.type === 'money' ? 'num' : ''}>{formatCell(c, r, lookups)}</td>)}
                   <td className="actions">
                     {rowActions && rowActions(r, refresh)}
-                    <button className="link" onClick={() => { setMsg(''); setEdit({ ...r }); }}>Editar</button>
+                    <button className="link" onClick={() => { setMsg(''); setEdit(toEdit ? toEdit(r) : { ...r }); }}>Editar</button>
                     <button className="link red" onClick={() => setDel(r)}>Excluir</button>
                   </td>
                 </tr>
@@ -156,8 +157,8 @@ export function Crud({ table, businessId, title, fields, columns, lookups = {}, 
           </form>
         </Modal>
       )}
-      {del && <Confirm text={`Excluir "${del.title || del.name || del.description}"? Essa ação não pode ser desfeita.`} onNo={() => setDel(null)}
-        onYes={async () => { await remove(table, del.id); setDel(null); refresh(); }} />}
+      {del && <Confirm text={`Excluir "${del.title || del.name || del.description}"? ${removeText ? removeText + ' ' : ''}Essa ação não pode ser desfeita.`} onNo={() => setDel(null)}
+        onYes={async () => { try { if (beforeRemove) await beforeRemove(del); await remove(table, del.id); } catch (e) { setDelErr(e.message); } setDel(null); refresh(); }} />}
     </section>
   );
 }

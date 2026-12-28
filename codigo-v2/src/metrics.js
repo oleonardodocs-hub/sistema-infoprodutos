@@ -3,10 +3,10 @@ const empty = () => ({ receita: 0, fixo: 0, variavel: 0, investimento: 0, aReceb
 // Por negócio, no conjunto de lançamentos informado (já filtrado por período).
 // Realizado = pago. Custos = fixo + variável. Investimento fica separado do lucro.
 export function summarize(businesses, txs, utm, todayISO) {
-  const by = {};
+  const by = { geral: empty() }; // geral: custos sem negócio definido, só entram no total
   for (const b of businesses) by[b.id] = empty();
   for (const t of txs) {
-    const m = by[t.business_id];
+    const m = by[t.business_id || 'geral'];
     if (!m) continue;
     const v = Number(t.amount) || 0;
     if (t.status === 'pago') {

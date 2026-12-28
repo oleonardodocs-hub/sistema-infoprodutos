@@ -1,6 +1,7 @@
 // Gera automaticamente as contas a receber dos contratos e copia os lançamentos fixos para o mês atual.
 import { sb } from './db.js';
 import { today, addMonths, monthEnd } from './config.js';
+import { syncCosts } from './custos.js';
 
 const dueOf = (month, day) => { const [y, m] = month.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${month}-${String(Math.min(day || 10, last)).padStart(2, '0')}`; };
 let running = null;
@@ -59,5 +60,5 @@ async function run() {
 
   for (const row of inserts) await sb.from('transactions').insert(row); // índice único evita duplicar cobrança de contrato
   for (const { id, ...rest } of updates) await sb.from('transactions').update(rest).eq('id', id);
-  return inserts.length + updates.length;
+  return inserts.length + updates.length + await syncCosts();
 }

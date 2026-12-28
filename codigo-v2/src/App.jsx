@@ -6,6 +6,7 @@ import { Modal, Confirm } from './ui.jsx';
 import CommandCenter from './CommandCenter.jsx';
 import Agencia from './Agencia.jsx';
 import Financeiro from './Financeiro.jsx';
+import Pessoal from './Pessoal.jsx';
 import { NegociosList, NegocioPage, InfoprodutoPage } from './Negocios.jsx';
 
 const useHash = () => {
@@ -188,6 +189,7 @@ export default function App() {
   else if (seg === 'infoproduto') page = info ? <InfoprodutoPage business={info} tab={a} sub={b} go={go} businesses={businesses} theme={theme} onSettings={() => setForm(info)} /> : <Setup kind="infoproduto" onCreate={() => createKind('infoproduto')} />;
   else if (seg === 'negocios' && negocio) page = <NegocioPage key={negocio.id} business={negocio} tab={b} sub={c} go={go} businesses={businesses} onSettings={() => setForm(negocio)} />;
   else if (seg === 'negocios') page = <NegociosList businesses={businesses} go={go} onNew={() => setForm({ kind: 'outros' })} />;
+  else if (seg === 'pessoal') page = <Pessoal businesses={businesses} tab={a} go={go} />;
   else if (seg === 'config') page = <Settings email={session.user.email} />;
   else page = <CommandCenter businesses={businesses} go={go} theme={theme} onNew={() => setForm({ kind: 'outros' })} />;
 
@@ -205,6 +207,7 @@ export default function App() {
           {seg === 'negocios' && outros.map((x) => (
             <a key={x.id} className={'subnav' + (negocio?.id === x.id ? ' on' : '')} href={`#/negocios/${x.id}`}><i className="dot" style={{ background: x.color }} />{x.name}</a>
           ))}
+          <NavLink to="pessoal" on={seg === 'pessoal'}><span className="ic">◉</span>Pessoal</NavLink>
           <p className="nav-label">Sistema</p>
           <NavLink to="config" on={seg === 'config'}><span className="ic">⚙</span>Configurações</NavLink>
           <a href="../" target="_blank" rel="noreferrer"><span className="ic">↗</span>Sistema atual</a>

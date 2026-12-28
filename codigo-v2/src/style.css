@@ -622,3 +622,7 @@ input.mask { -webkit-text-security: disc; }
 .fam-t td.num small { display: block; font-weight: 400; font-size: 11px; color: var(--mut); } .fam-t .win { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); } .fam-t th.me { color: var(--cyan); }
 .fam-t .few { display: block; font-size: 11px; font-weight: 500; color: var(--amber); } .fam-sec td { font-size: 12px; font-weight: 600; color: var(--cyan); padding-top: 18px; }
 @media (max-width: 1100px) { .fam summary { grid-template-columns: 34px 1fr 1fr 1fr; gap: 12px; } .fam-name { grid-column: 2 / -1; } .fam-n { text-align: left; } .fam-n:nth-child(3) { grid-column: 2; } }
+
+/* Pessoal: quanto preciso faturar */
+.need > strong { display: block; font-size: 30px; margin-bottom: 4px; }
+.need .meter { height: 8px; margin: 14px 0 10px; }

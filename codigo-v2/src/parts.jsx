@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Crud, useRows, Modal } from './ui.jsx';
 import { save, remove, list, setGoal } from './db.js';
-import { STAGES, CATEGORIES, NATURES, brl, dateBR, today, monthLabel, addMonths } from './config.js';
+import { STAGES, CATEGORIES, NATURES, brl, dateBR, today, monthLabel, addMonths, GERAL, bizOf } from './config.js';
 
 export function Kpi({ label, value, sub, tone, children }) {
   return (
@@ -69,9 +69,9 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
   const lookups = {
     clients: clients.map((c) => [c.id, c.name]),
     contracts: contracts.map((c) => [c.id, c.title]),
-    businesses: businesses.map((b) => [b.id, b.name]),
+    businesses: [['geral', GERAL.name], ...businesses.map((b) => [b.id, b.name])],
   };
-  const bName = (id) => businesses.find((b) => b.id === id);
+  const bName = (id) => bizOf(businesses, id);
 
   const fields = [
     !businessId && { key: 'business_id', label: 'Negócio (centro de custo)', type: 'select', required: true, lookup: 'businesses', full: true },
@@ -89,7 +89,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
   ].filter(Boolean);
   const columns = [
     { key: 'due_date', label: 'Vencimento', type: 'date' },
-    { key: 'description', label: 'Descrição', render: (r) => <><b>{r.description}</b>{r.recurrence === 'mensal' && <span className="tag">fixo</span>}<br /><span className="muted small">{[r.category, r.type === 'despesa' && r.nature === 'investimento' && 'Investimento'].filter(Boolean).join(' · ')}</span>{r.notes && <small className="obs">{r.notes}</small>}</> },
+    { key: 'description', label: 'Descrição', render: (r) => <><b>{r.description}</b>{(r.recurrence === 'mensal' || r.fixed_cost_id) && <span className="tag">fixo</span>}<br /><span className="muted small">{[r.category, r.type === 'despesa' && r.nature === 'investimento' && 'Investimento'].filter(Boolean).join(' · ')}</span>{r.notes && <small className="obs">{r.notes}</small>}</> },
     !businessId && { key: 'business_id', label: 'Negócio', render: (r) => <span className="biz-chip"><i className="dot" style={{ background: bName(r.business_id)?.color }} />{bName(r.business_id)?.name}</span> },
     { key: 'status', label: 'Status', render: (r) => r.status === 'pago' ? <span className="pill ok" title={timing(r.paid_at, r.due_date)}>{r.type === 'receita' ? 'Recebido' : 'Pago'} {dateBR(r.paid_at)}</span> : <span className={'pill ' + (r.due_date < today() ? 'neg' : 'warn')}>{r.due_date < today() ? 'Vencido' : r.type === 'receita' ? 'A receber' : 'A pagar'}</span> },
     { key: 'amount', label: 'Valor', type: 'money', render: (r) => <span className={r.type === 'receita' ? 'pos' : 'neg'}>{r.type === 'receita' ? '+' : '−'} {brl(r.amount)}</span> },
@@ -97,7 +97,7 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
 
   const filterRows = (rows) => rows
     .filter((r) => (!f.type || r.type === f.type) && (!f.status || r.status === f.status) && (!f.month || r.due_date.startsWith(f.month))
-      && (!f.biz || r.business_id === f.biz) && (!clientId || r.client_id === clientId))
+      && (!f.biz || (r.business_id || 'geral') === f.biz) && (!clientId || r.client_id === clientId))
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
 
   const copyFixed = async () => {
@@ -135,11 +135,12 @@ export function Ledger({ businessId, businesses = [], preset = {}, title = 'Lan�
         onChanged={() => setVer((v) => v + 1)}
         onSaved={(r) => { if (r && f.month && !r.due_date.startsWith(f.month)) { setF((x) => ({ ...x, month: r.due_date.slice(0, 7) })); setMsg(`Lançamento salvo com vencimento em ${dateBR(r.due_date)}. O filtro foi trocado para ${monthLabel(r.due_date.slice(0, 7)).toLowerCase()}.`); } }}
         defaults={{ type: preset.type || 'despesa', nature: 'variavel', status: 'previsto', recurrence: 'unica', due_date: today(), client_id: clientId || '', business_id: businessId || f.biz || '' }} filterRows={filterRows}
+        toEdit={businessId ? undefined : (r) => ({ ...r, business_id: r.business_id || 'geral' })} beforeSave={businessId ? undefined : (r) => ({ ...r, business_id: r.business_id === 'geral' ? null : r.business_id })}
         rowActions={(r, refresh) => r.status === 'previsto' && <button className="link green" onClick={async () => { const x = await ask({ type: r.type, title: r.description, amount: r.amount, due: r.due_date, notes: r.notes }); if (!x) return; await save('transactions', { id: r.id, status: 'pago', paid_at: x.paid_at, notes: x.notes || null }); setVer((v) => v + 1); }}>{r.type === 'receita' ? 'Recebido' : 'Pago'}</button>}
         toolbar={<>
           <input type="month" value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} aria-label="Mês" />
           <button className={'btn ghost' + (!f.month ? ' on-ghost' : '')} onClick={() => setF({ ...f, month: f.month ? '' : today().slice(0, 7) })} title="Alterna entre o mês e todos os meses">{f.month ? 'Todos os meses' : 'Só este mês'}</button>
-          {!businessId && <select value={f.biz} onChange={(e) => setF({ ...f, biz: e.target.value })} aria-label="Negócio"><option value="">Todos os negócios</option>{businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
+          {!businessId && <select value={f.biz} onChange={(e) => setF({ ...f, biz: e.target.value })} aria-label="Negócio"><option value="">Todos os negócios</option><option value="geral">{GERAL.name}</option>{businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
           {!preset.type && <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} aria-label="Tipo"><option value="">Receitas e despesas</option><option value="receita">Receitas</option><option value="despesa">Despesas</option></select>}
           {!preset.status && <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Todos</option><option value="previsto">Em aberto</option><option value="pago">Pagos</option></select>}
           {!clientId && <button className="btn ghost" onClick={copyFixed} title="Cria no mês filtrado os lançamentos fixos do mês anterior">Copiar fixos</button>}

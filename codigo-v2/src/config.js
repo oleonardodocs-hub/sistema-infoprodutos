@@ -28,6 +28,12 @@ export const CATEGORIES = {
   despesa: ['Custo fixo', 'Anúncios', 'Equipe', 'Ferramentas', 'Impostos', 'Equipamento', 'Fornecedor', 'Outros'],
 };
 
+export const COST_CATEGORIES = ['Ferramentas', 'Aluguel', 'Equipe', 'Impostos', 'Contabilidade', 'Internet e telefone', 'Energia e água', 'Marketing', 'Outros'];
+export const PERSONAL_CATEGORIES = ['Moradia', 'Alimentação', 'Escola', 'Saúde', 'Transporte', 'Cartão de crédito', 'Assinaturas', 'Lazer', 'Outros'];
+// Custos sem negócio definido valem para todos
+export const GERAL = { id: 'geral', name: 'Geral (todos os negócios)', color: '#94a3b8' };
+export const bizOf = (businesses, id) => (id && id !== 'geral' ? businesses.find((b) => b.id === id) : GERAL);
+
 export const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const brlShort = (v) => {
   const n = Number(v) || 0;

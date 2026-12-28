@@ -6,7 +6,7 @@ const KEY = 'sb_publishable_ErkLvJRlI1gt2Kb0041mxQ_6XEV1wz-';
 
 export const sb = createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions', 'goals', 'products'];
+export const TABLES = ['businesses', 'clients', 'contracts', 'assets', 'deals', 'tasks', 'transactions', 'goals', 'products', 'fixed_costs', 'personal_transactions'];
 
 function fail(error) {
   if (error) throw new Error(error.message);
